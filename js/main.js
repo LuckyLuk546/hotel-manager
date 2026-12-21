@@ -376,16 +376,16 @@ function buildSlot(i, slot, info) {
     lamp.position.set(cx + side * 1.97, 0.62, cz + 0.55);
     world.add(lamp);
     // Tæppe, lille bord og to stole
-    const rug = makeRug(2.3, 1.6, [['#e9d3a8', '#c65a4a', '#3f6fb5'], ['#d8e6f0', '#3f6fb5', '#e2b13c'], ['#efe0c8', '#5a9a5a', '#c65a4a']][i % 3]);
-    rug.position.set(cx + side * 0.55, 0.012, cz + 1.2);
+    const rug = makeRug(2.1, 1.5, [['#e9d3a8', '#c65a4a', '#3f6fb5'], ['#d8e6f0', '#3f6fb5', '#e2b13c'], ['#efe0c8', '#5a9a5a', '#c65a4a']][i % 3]);
+    rug.position.set(cx + side * 1.0, 0.012, cz + 1.4);
     world.add(rug);
     const table = makeSmallTable();
-    table.position.set(cx + side * 1.3, 0, cz + 1.4);
+    table.position.set(cx + side * 1.0, 0, cz + 1.4);
     world.add(table);
-    blockRects.push(sideRect(cx, side, 1.0, 1.6, cz + 1.1, cz + 1.7));
+    blockRects.push(sideRect(cx, side, 0.7, 1.3, cz + 1.1, cz + 1.7));
     for (const sx of [-1, 1]) {
       const chair = makeChair(['#5aa9a0', '#e07a5f', '#8e6ad0'][i % 3]);
-      chair.position.set(cx + side * (1.3 + sx * 0.62), 0, cz + 1.4);
+      chair.position.set(cx + side * (1.0 + sx * 0.62), 0, cz + 1.4);
       chair.rotation.y = (side * sx > 0 ? -Math.PI / 2 : Math.PI / 2);
       world.add(chair);
     }
@@ -1145,7 +1145,7 @@ function taskPos(i, key) {
   const { cx, cz, side } = slotInfo(i);
   switch (key) {
     case 'bed': return V(cx - side * 0.2, cz - 0.6);
-    case 'vac': return V(cx + side * 0.0, cz + 0.95);
+    case 'vac': return V(cx - side * 0.45, cz + 1.5);
     case 'spray': return V(cx - side * 1.35, cz + 0.25);
     case 'trash': return V(cx - side * 1.5, cz - 1.75);
   }
