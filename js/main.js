@@ -28,7 +28,7 @@ const CFG = {
   receptionistCheckIn: 1.4,
   collectTime: 0.5,
   buyTime: 1.2,
-  queueSad: 20, queueAngry: 35, queueLeave: 55,
+  queueSad: 60, queueAngry: 100, queueLeave: 150,   // sekunder som en af de 2 forreste i køen
 };
 
 // Priser og oplåsning (startværdier fra designdokumentet)
@@ -108,6 +108,7 @@ function load() {
 let noSave = false;
 function save() {
   if (noSave) return;
+  try { state.guests = serializeGuests(); } catch (e) {}
   try { localStorage.setItem('hotel-moltenow-save', JSON.stringify(state)); } catch (e) {}
 }
 
@@ -838,11 +839,12 @@ const queue = [];
 let spawnTimer = 2;
 
 function spawnGuest() {
-  const mesh = makePerson(randomGuestLook());
+  const look = randomGuestLook();
+  const mesh = makePerson(look);
   mesh.position.copy(SPAWN);
   mesh.rotation.y = Math.PI;
   scene.add(mesh);
-  const g = { mesh, state: 'queue', wait: 0, room: null, stay: 0, bubble: null, mood: null, path: null };
+  const g = { mesh, look, state: 'queue', wait: 0, room: null, stay: 0, bubble: null, mood: null, path: null };
   guests.push(g);
   queue.push(g);
 }
@@ -856,6 +858,47 @@ function guestMess() {
   return m;
 }
 let dirtDirty = false;
+
+// ---------------------------------------------------------------- Gem/hent gæster
+// Gæster i kø og på værelser gemmes, så hotellet ikke er tomt, når man åbner spillet igen.
+function serializeGuests() {
+  const out = [];
+  for (const g of queue) out.push({ s: 'q', look: g.look, wait: g.wait, front: Math.min(g.frontWait || 0, CFG.queueSad - 1) });
+  for (const g of guests) {
+    if (g.state === 'toRoom' || STAY_STATES.has(g.state)) {
+      out.push({ s: 'r', look: g.look, room: g.room, stay: g.state === 'toRoom' ? null : g.stay,
+        stayTotal: g.stayTotal, mess: g.mess, visits: g.visits || [], unhappy: !!g.unhappy });
+    } else if (g.state === 'toPile') out.push({ s: 'p', pay: g.pay });
+  }
+  return out;
+}
+function restoreGuests(list) {
+  for (const d of list || []) {
+    if (d.s === 'p') { state.pile += d.pay || 0; continue; }
+    const look = d.look || randomGuestLook();
+    const g = { mesh: makePerson(look), look, state: 'queue', wait: d.wait || 0, frontWait: d.front || 0, room: null, stay: 0, bubble: null, mood: null, path: null };
+    if (d.s === 'q') {
+      if (queue.length >= 10) continue;
+      g.mesh.position.copy(queuePos(queue.length));
+      g.mesh.rotation.y = Math.PI;
+      queue.push(g);
+    } else if (d.s === 'r' && state.slots[d.room]?.type === 'room' && roomRuntime[d.room] && !roomRuntime[d.room].occupied) {
+      const info = slotInfo(d.room);
+      g.state = 'inRoom';
+      g.room = d.room;
+      g.stayTotal = d.stayTotal || CFG.stayMax;
+      g.stay = d.stay ?? g.stayTotal;
+      g.mess = d.mess || guestMess();
+      g.visits = d.visits || [];
+      g.unhappy = !!d.unhappy;
+      g.mesh.position.copy(V(info.cx - info.side * 0.5, info.cz + 1.0));
+      g.mesh.visible = false;
+      roomRuntime[d.room].occupied = g;
+    } else continue;
+    scene.add(g.mesh);
+    guests.push(g);
+  }
+}
 
 function queuePos(i) { return V(0, DESK_Z + 1.05 + i * 0.8); }
 
@@ -925,15 +968,16 @@ function updateGuests(dt) {
       } else {
         turnTowards(g.mesh, 0, -1, dt);
         g.wait += dt;
+        if (qi < 2) g.frontWait = (g.frontWait || 0) + dt;   // tid som en af de 2 forreste
       }
-      if (g.wait > CFG.queueLeave) {
+      if ((g.frontWait || 0) > CFG.queueLeave) {
         queue.splice(qi, 1);
         g.state = 'leaving';
         setBubble(g, '😠');
         g.path = [V(1.4, pos.z + 1), EXIT.clone()];
       } else if (qi >= 2) setBubble(g, null);            // kun de forreste 2 viser smileys
-      else if (g.wait > CFG.queueAngry) setBubble(g, '😠');
-      else if (g.wait > CFG.queueSad) setBubble(g, '😢');
+      else if ((g.frontWait || 0) > CFG.queueAngry) setBubble(g, '😠');
+      else if ((g.frontWait || 0) > CFG.queueSad) setBubble(g, '😢');
     } else if (g.state === 'toRoom') {
       moving = !followPath(g, dt, CFG.guestSpeed);
       if (!moving) {
@@ -2069,6 +2113,7 @@ load();
 offers = computeOffers();
 buildWorld();
 syncRoomRuntime();
+restoreGuests(state.guests);
 syncOfferMeshes();
 updateRoomDirt();
 refreshPile();
