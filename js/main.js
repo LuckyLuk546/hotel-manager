@@ -811,9 +811,23 @@ function setBadge(d, progress, color, icon) {
   if (icon && d.firstChild.textContent !== icon) d.firstChild.textContent = icon;
 }
 // Opgave-ikon: fyldes op nedefra i takt med snavset, vokser lidt og bliver grå med lås når værelset er optaget
-function setWearBadge(d, w, progress, locked) {
+// Glidende farve: grøn -> orange -> rød
+const C_GREEN = new THREE.Color('#2fb67c'), C_ORANGE = new THREE.Color('#f2a22c'), C_RED = new THREE.Color('#e3463c');
+const tmpC = new THREE.Color();
+function blendWearColor(w) {
   const f = Math.min(1, w / 0.75);
-  const col = wearColor(w);
+  if (f < 0.5) tmpC.copy(C_GREEN).lerp(C_ORANGE, f / 0.5);
+  else tmpC.copy(C_ORANGE).lerp(C_RED, (f - 0.5) / 0.5);
+  return '#' + tmpC.getHexString();
+}
+function hideEl(d) { if (d._disp !== 'none') { d.style.display = 'none'; d._disp = 'none'; } }
+function setWearBadge(d, w, progress, locked, color) {
+  const f = Math.min(1, w / 0.75);
+  const col = color || wearColor(w);
+  // Skriv kun til siden, når noget har ændret sig
+  const key = `${Math.round(f * 50)}|${Math.round(progress * 60)}|${locked}|${col}`;
+  if (d._wkey === key) return;
+  d._wkey = key;
   d.style.setProperty('--deg', Math.round(progress * 360) + 'deg');
   d.firstChild.style.background = `linear-gradient(to top, ${col} ${Math.round(f * 100)}%, rgba(255,255,255,.9) ${Math.round(f * 100)}%)`;
   d.style.transform = `scale(${(0.62 + 0.38 * f).toFixed(2)})`;
@@ -2245,19 +2259,33 @@ function updateBadges() {
 
   // Værelser og faciliteter
   const over = overloaded();
+  const here = areaOf(player.mesh.position);
   state.slots.forEach((s, i) => {
     if (!built(s)) return;
     const rt = roomRuntime[i];
     const info = slotInfo(i);
     if (s.type === 'room') {
+      // Uden rengøringspersonale: alle opgaver vises. Med personale: kun ét samlet ikon,
+      // medmindre spilleren selv står inde på værelset.
+      const detailed = state.cleaners === 0 || (here.kind === 'slot' && here.i === i);
+      let sum = 0, any = false;
       for (const t of TASKS) {
         const b = rt.badges[t.key];
         const w = s.wear[t.key];
-        if (w < DIRTY) { b.style.display = 'none'; continue; }
+        sum += w;
+        if (w >= DIRTY) any = true;
+        if (!detailed || w < DIRTY) { hideEl(b); continue; }
         const tp = taskPos(i, t.key);
         placeEl(b, tp.x, 1.4, tp.z);
         const active = activeZone?.id === `task-${i}-${t.key}`;
         setWearBadge(b, w, active ? zoneProgress : 0, isOccupied(i));
+      }
+      if (!rt.summary) rt.summary = makeBadge('🧹');
+      if (detailed || !any) hideEl(rt.summary);
+      else {
+        const avg = sum / TASKS.length;
+        placeEl(rt.summary, info.cx, 1.25, info.cz + 0.9);
+        setWearBadge(rt.summary, avg, 0, isOccupied(i), blendWearColor(avg));
       }
       const occ = isOccupied(i);
       const tv = roomTvs.get(i);
