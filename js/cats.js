@@ -35,8 +35,14 @@ function furTexture(base, light, dark, long) {
   return t;
 }
 
-function furMat(base, long) {
+function furMat(base, long, sleek = false) {
   const col = new THREE.Color(base);
+  if (sleek) {
+    // Kort, tæt og blank pels: fine hår og lidt glans
+    const light = '#' + col.clone().offsetHSL(0, 0, 0.07).getHexString();
+    const dark = '#' + col.clone().offsetHSL(0, 0, -0.05).getHexString();
+    return new THREE.MeshPhongMaterial({ map: furTexture(base, light, dark, false), shininess: 18, specular: '#2a2a32' });
+  }
   const light = '#' + col.clone().offsetHSL(0, -0.05, 0.12).getHexString();
   const dark = '#' + col.clone().offsetHSL(0, 0, -0.12).getHexString();
   return new THREE.MeshLambertMaterial({ map: furTexture(base, light, dark, long) });
@@ -58,15 +64,16 @@ function capsule(r, len, material) {
 // ---------------------------------------------------------------- Model
 // look: base, points (maske/ører/poter/hale), chest, eyes, long, slim
 export function buildCat(look) {
-  const L = look.long, k = look.slim ? 0.86 : 1, fl = L ? 1.12 : 1;
+  const L = look.long, k = look.slim ? 0.74 : 1, fl = L ? 1.22 : 1;
+  const sl = !!look.slim;
   const M = {
-    body: furMat(look.base, L),
-    chest: furMat(look.chest || look.base, L),
-    points: furMat(look.points || look.base, L),
-    legs: furMat(look.legs || look.base, L),
-    paws: furMat(look.paws || look.points || look.base, false),
-    tail: furMat(look.tail || look.points || look.base, L),
-    ear: furMat(look.ears || look.points || look.base, false),
+    body: furMat(look.base, L, sl),
+    chest: furMat(look.chest || look.base, L, sl),
+    points: furMat(look.points || look.base, L, sl),
+    legs: furMat(look.legs || look.base, L, sl),
+    paws: furMat(look.paws || look.points || look.base, false, sl),
+    tail: furMat(look.tail || look.points || look.base, L, sl),
+    ear: furMat(look.ears || look.points || look.base, false, sl),
     inner: plain('#e7a7a7'),
     nose: plain(look.nose || '#c98a8a'),
     eye: new THREE.MeshLambertMaterial({ color: look.eyes, emissive: look.eyes, emissiveIntensity: 0.25 }),
@@ -83,15 +90,15 @@ export function buildCat(look) {
   const body = new THREE.Group();
   body.position.set(0, 0.26, -0.13);
   lean.add(body);
-  body.add(blob(0.12, 0.95 * k * fl, 0.9, 1.15, M.body));
-  const belly = blob(0.125, 0.93 * k * fl, 0.88, 1.5, M.body);
+  body.add(blob(0.12, 0.95 * k * fl, sl ? 0.78 : 0.9, sl ? 1.25 : 1.15, M.body));
+  const belly = blob(0.125, 0.93 * k * fl, sl ? 0.72 : 0.88, 1.5, M.body);
   belly.position.set(0, -0.01, 0.13);
   body.add(belly);
 
   const chest = new THREE.Group();
   chest.position.set(0, 0.02, 0.26);
   body.add(chest);
-  chest.add(blob(0.11, 0.92 * k * fl, 1, 1.1, M.chest));
+  chest.add(blob(0.11, 0.92 * k * fl, sl ? 0.85 : 1, 1.1, M.chest));
   if (L) {
     // Krave af lang pels
     for (let i = 0; i < 7; i++) {
@@ -107,6 +114,7 @@ export function buildCat(look) {
   function leg(x, y, z, upLen, lowLen, r, upMat, lowMat, hind) {
     const pivot = new THREE.Group();
     pivot.position.set(x, y, z);
+    r *= sl ? 0.82 : 1;
     const up = capsule(r * (hind ? 1.25 : 1), upLen, upMat);
     up.position.y = -upLen / 2;
     if (hind) up.scale.set(1, 1, 1.25);
@@ -150,9 +158,9 @@ export function buildCat(look) {
   const head = new THREE.Group();
   head.position.set(0, 0.075, 0.06);
   neck.add(head);
-  head.add(blob(0.085, 1.1 * (L ? 1.08 : 1), 0.95, 1.0, M.body));
+  head.add(blob(0.085, (sl ? 0.95 : 1.1) * (L ? 1.08 : 1), 0.95, sl ? 1.08 : 1.0, M.body));
   for (const sx of [-1, 1]) {
-    const cheek = blob(0.05, L ? 1.15 : 1, 0.9, 0.9, look.points ? M.points : M.body);
+    const cheek = blob(sl ? 0.04 : 0.05, L ? 1.25 : 1, 0.9, 0.9, look.points ? M.points : M.body);
     cheek.position.set(sx * 0.045, -0.03, 0.035);
     head.add(cheek);
     const muzzle = blob(0.028, 1, 0.85, 1, look.points ? M.points : M.chest);
@@ -192,7 +200,7 @@ export function buildCat(look) {
     const ear = new THREE.Group();
     ear.position.set(sx * 0.052, 0.058, -0.005);
     ear.rotation.set(-0.15, 0, -sx * 0.28);
-    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.042 * (look.slim ? 1.1 : 1), 0.07, 12), M.ear);
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.042 * (sl ? 1.2 : 1), sl ? 0.085 : 0.07, 12), M.ear);
     outer.scale.z = 0.55;
     outer.position.y = 0.035;
     outer.castShadow = true;
@@ -222,7 +230,7 @@ export function buildCat(look) {
   for (let i = 0; i < 10; i++) {
     const seg = new THREE.Group();
     seg.position.set(0, i === 0 ? 0.04 : 0, i === 0 ? -0.13 : -segLen);
-    const r = (L ? 0.034 : 0.022) * (1 - i * (L ? 0.04 : 0.055)) * (look.slim ? 0.9 : 1);
+    const r = (L ? 0.04 : 0.022) * (1 - i * (L ? 0.03 : 0.055)) * (sl ? 0.75 : 1);
     const geo = new THREE.CapsuleGeometry(r, segLen * 0.7, 3, 8);
     geo.rotateX(Math.PI / 2);
     const m = new THREE.Mesh(geo, M.tail);
