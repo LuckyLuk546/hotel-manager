@@ -169,3 +169,10 @@ html, body {
   background: #ffb347; color: #3a2a1a; box-shadow: 0 3px 0 #d98a2b;
 }
 #panel button.secondary { background: #e3dcd3; box-shadow: 0 3px 0 #bfb6ab; }
+
+.tag {
+  position: absolute; transform: translate(-50%, -100%);
+  padding: 2px 7px; border-radius: 10px; white-space: nowrap;
+  background: rgba(227, 70, 60, .92); color: #fff; font: 800 11px -apple-system, sans-serif;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3);
+}

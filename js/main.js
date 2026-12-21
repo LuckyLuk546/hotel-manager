@@ -129,6 +129,10 @@ function overloaded() {
   for (const t of ['gym', 'canteen', 'spa']) {
     if (count(t) > 0 && rooms > count(t) * CAPACITY[t]) list.push(t);
   }
+  // Rigtig kø foran en facilitet tæller også som overbelastet
+  for (const t of ['bathroom', 'gym', 'canteen', 'spa']) {
+    if (!list.includes(t) && facQueueOf(t) >= 2) list.push(t);
+  }
   return list;
 }
 
@@ -615,13 +619,21 @@ function joyStart(id, x, y) {
   knobEl.style.transform = 'translate(0,0)';
 }
 function joyMove(x, y) {
+  const max = 52;
   let dx = x - input.ox, dy = y - input.oy;
-  const d = Math.hypot(dx, dy), max = 52;
-  if (d > max) { dx = (dx / d) * max; dy = (dy / d) * max; }
+  let d = Math.hypot(dx, dy);
+  if (d > max) {
+    // Cirklen følger med fingeren, så man altid holder topfart
+    input.ox = x - (dx / d) * max;
+    input.oy = y - (dy / d) * max;
+    joyEl.style.left = input.ox + 'px';
+    joyEl.style.top = input.oy + 'px';
+    dx = (dx / d) * max; dy = (dy / d) * max; d = max;
+  }
   knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
-  const mag = Math.min(1, d / max);
-  input.x = d > 4 ? (dx / Math.max(d, 1)) * mag : 0;
-  input.z = d > 4 ? (dy / Math.max(d, 1)) * mag : 0;
+  const mag = Math.min(1, d / (max * 0.75));   // fuld fart allerede lidt før kanten
+  input.x = d > 4 ? (dx / d) * mag : 0;
+  input.z = d > 4 ? (dy / d) * mag : 0;
 }
 function joyEnd() {
   input.active = false; input.id = null; input.x = 0; input.z = 0;
@@ -684,7 +696,8 @@ function readInput() {
   return { x, z, m: Math.min(1, m) };
 }
 
-const isOccupied = (i) => roomRuntime[i]?.occupied?.state === 'inRoom';
+const STAY_STATES = new Set(['inRoom', 'toFacility', 'facQueue', 'goingIn', 'using', 'backToRoom']);
+const isOccupied = (i) => STAY_STATES.has(roomRuntime[i]?.occupied?.state);
 function playerCanStep(x, z) {
   if (!walkable(x, z)) return false;
   // Lukket dør til et optaget værelse (men man kan altid gå ud igen)
@@ -836,10 +849,15 @@ function updateGuests(dt) {
         g.stay = CFG.stayMin + Math.random() * (CFG.stayMax - CFG.stayMin);
         g.stayTotal = g.stay;
         g.mess = guestMess();
+        g.visits = planVisits(g);
         g.mesh.visible = false;
       }
     } else if (g.state === 'inRoom') {
       g.stay -= dt;
+      // Tid til at gå ud og bruge en facilitet?
+      if (g.visits.length && g.stayTotal - g.stay >= g.visits[0].at * g.stayTotal) {
+        startVisit(g, g.visits.shift().type);
+      }
       // Snavset bygger sig op lidt efter lidt, mens gæsten er der
       const slot = state.slots[g.room];
       for (const t of TASKS) {
@@ -850,7 +868,7 @@ function updateGuests(dt) {
         roomRuntime[g.room].occupied = null;
         g.mesh.visible = true;
         g.state = 'toPile';
-        const unhappy = over.length > 0;
+        const unhappy = !!g.unhappy;
         g.pay = Math.round((12 + lvl * 2) * (unhappy ? 0.7 : 1));
         g.unhappy = unhappy;
         setBubble(g, null);
@@ -858,6 +876,8 @@ function updateGuests(dt) {
         g.room = null;
         updateRoomDirt();
       }
+    } else if (STAY_STATES.has(g.state)) {
+      moving = updateVisit(g, dt);
     } else if (g.state === 'toPile') {
       moving = !followPath(g, dt, CFG.guestSpeed);
       if (!moving) {
@@ -879,8 +899,173 @@ function updateGuests(dt) {
       }
     }
 
-    animatePerson(g.mesh, dt, moving);
-    if (g.bubble) placeEl(g.bubble, g.mesh.position.x, 1.75, g.mesh.position.z);
+    animatePerson(g.mesh, dt, moving || (g.state === 'using' && g.facType === 'gym' && g.spotIdx < 2));
+    if (g.bubble) placeEl(g.bubble, g.mesh.position.x, 1.75 + g.mesh.position.y, g.mesh.position.z);
+  }
+  updateFacilities();
+}
+
+// ================================================================ Faciliteter i brug (kø og pladser)
+// Hvor mange gæster en facilitet kan have på én gang
+const FAC_CAP = { bathroom: 3, gym: 3, canteen: 6, spa: 4, therapy: 4 };
+const facRuntime = new Map(); // slot-index -> { users: [guest|null...], queue: [] }
+function facRt(i) {
+  if (!facRuntime.has(i)) facRuntime.set(i, { users: new Array(FAC_CAP[state.slots[i].type] || 2).fill(null), queue: [] });
+  return facRuntime.get(i);
+}
+function facQueueOf(type) {
+  let n = 0;
+  state.slots.forEach((s, i) => { if (s.type === type && facRuntime.has(i)) n = Math.max(n, facRuntime.get(i).queue.length); });
+  return n;
+}
+
+// Pladser inde i faciliteten: [x, z, y, retning-x, retning-z]
+function facSpots(i) {
+  const s = state.slots[i];
+  const { cx, cz, side } = slotInfo(i);
+  const X = (xl) => cx + side * xl;
+  switch (s.type) {
+    case 'bathroom': return [0, 1, 2].map((k) => [X(1.55), cz - 1.6 + k * 1.2, 0, side, 0]);
+    case 'gym': return [[X(0.9), cz - 1.0, 0.15, 0, -1], [X(1.9), cz - 1.0, 0.15, 0, -1], [X(1.4), cz + 0.8, 0, 0, 1]];
+    case 'canteen': return [[0.4, -1.6], [-1.2, -1.6], [0.4, 0.2]].flatMap(([xl, zl]) => [
+      [X(xl - 0.65), cz + zl, 0, side, 0], [X(xl + 0.65), cz + zl, 0, -side, 0]]);
+    case 'spa': return [[X(0.5), cz - 1.2, -0.32, 0, 1], [X(1.4), cz - 1.0, -0.32, -side, 0], [X(0.9), cz + 0.2, -0.32, 0, -1], [X(-1.25), cz - 1.5, 0.05, 0, 1]];
+    case 'therapy': return [[X(1.2), cz - 1.3, 0, side, 0], [X(-0.6), cz - 1.0, 0, 0, -1], [X(0.6), cz + 1.2, 0, 0, 1], [X(1.1), cz + 0.5, 0, side, 0]];
+  }
+  return [[cx, cz, 0, 0, 1]];
+}
+const facDoor = (i) => slotInfo(i).outer.clone();
+function facQueuePos(i, q) {
+  const info = slotInfo(i);
+  return V(info.side * 0.75, info.cz + 1.4 + 0.65 * (q + 1));
+}
+
+// Hvilke faciliteter en gæst vil bruge under sit ophold
+function planVisits(g) {
+  const want = [];
+  const has = (t) => count(t) > 0;
+  if (Math.random() < 0.85) {
+    if (has('bathroom')) want.push('bathroom');
+    else if (roomsOwned() >= 3) { g.unhappy = true; }   // intet badeværelse!
+  }
+  if (has('canteen') && Math.random() < 0.55) want.push('canteen');
+  if (has('gym') && Math.random() < 0.4) want.push('gym');
+  if (has('spa') && Math.random() < 0.4) want.push('spa');
+  if (has('therapy') && Math.random() < 0.35) want.push('therapy');
+  // Højst to besøg pr. ophold, spredt ud over opholdet
+  const picks = want.sort(() => Math.random() - 0.5).slice(0, 2);
+  return picks.map((type, k) => ({ type, at: (k + 1) / (picks.length + 1) + (Math.random() - 0.5) * 0.15 }));
+}
+
+function startVisit(g, type) {
+  // Vælg den facilitet af typen med færrest i kø
+  let best = null, bestLoad = 1e9;
+  state.slots.forEach((s, i) => {
+    if (s.type !== type) return;
+    const rt = facRt(i);
+    const load = rt.users.filter(Boolean).length + rt.queue.length * 2;
+    if (load < bestLoad) { bestLoad = load; best = i; }
+  });
+  if (best === null) return;
+  g.fac = best;
+  g.facType = type;
+  g.state = 'toFacility';
+  g.mesh.visible = true;
+  g.facWait = 0;
+  g.path = getPath(g.mesh.position, facDoor(best));
+}
+
+function claimSpot(g) {
+  const rt = facRt(g.fac);
+  const k = rt.users.findIndex((u) => u === null);
+  if (k < 0) return false;
+  rt.users[k] = g;
+  g.spotIdx = k;
+  const sp = facSpots(g.fac)[k];
+  g.state = 'goingIn';
+  g.path = getPath(g.mesh.position, V(sp[0], sp[1]));
+  return true;
+}
+
+function releaseSpot(g) {
+  if (g.fac == null) return;
+  const rt = facRt(g.fac);
+  if (g.spotIdx != null && rt.users[g.spotIdx] === g) rt.users[g.spotIdx] = null;
+  const qi = rt.queue.indexOf(g);
+  if (qi >= 0) rt.queue.splice(qi, 1);
+  g.spotIdx = null;
+}
+
+function backToRoom(g) {
+  releaseSpot(g);
+  g.mesh.position.y = 0;
+  g.state = 'backToRoom';
+  const info = slotInfo(g.room);
+  g.path = getPath(g.mesh.position, V(info.cx + info.side * 0.6, info.cz + 1.0));
+}
+
+// Returnerer om gæsten går
+function updateVisit(g, dt) {
+  if (g.state === 'toFacility') {
+    if (!followPath(g, dt, CFG.guestSpeed)) return true;
+    if (!claimSpot(g)) {
+      g.state = 'facQueue';
+      facRt(g.fac).queue.push(g);
+    }
+    return false;
+  }
+  if (g.state === 'facQueue') {
+    const rt = facRt(g.fac);
+    const qi = rt.queue.indexOf(g);
+    const target = facQueuePos(g.fac, qi);
+    const pos = g.mesh.position;
+    const dx = target.x - pos.x, dz = target.z - pos.z, d = Math.hypot(dx, dz);
+    g.facWait += dt;
+    if (g.facWait > 7) { setBubble(g, g.facWait > 15 ? '😠' : '😤'); g.unhappy = true; }
+    if (qi === 0 && rt.users.includes(null)) { rt.queue.shift(); setBubble(g, null); claimSpot(g); return false; }
+    if (g.facWait > 26) { setBubble(g, null); backToRoom(g); return false; }   // giver op
+    if (d > 0.05) {
+      const st = Math.min(d, CFG.guestSpeed * dt);
+      pos.x += (dx / d) * st; pos.z += (dz / d) * st;
+      turnTowards(g.mesh, dx, dz, dt);
+      return true;
+    }
+    const info = slotInfo(g.fac);
+    turnTowards(g.mesh, 0, -1, dt);
+    return false;
+  }
+  if (g.state === 'goingIn') {
+    if (!followPath(g, dt, CFG.guestSpeed)) return true;
+    const sp = facSpots(g.fac)[g.spotIdx];
+    g.mesh.position.y = sp[2];
+    if (sp[3] || sp[4]) turnTowards(g.mesh, sp[3], sp[4], 1);
+    g.state = 'using';
+    g.useTime = 5 + Math.random() * 4;
+    return false;
+  }
+  if (g.state === 'using') {
+    const sp = facSpots(g.fac)[g.spotIdx];
+    if (sp && (sp[3] || sp[4])) turnTowards(g.mesh, sp[3], sp[4], dt);
+    g.useTime -= dt;
+    if (g.useTime <= 0) backToRoom(g);
+    return false;
+  }
+  if (g.state === 'backToRoom') {
+    if (!followPath(g, dt, CFG.guestSpeed)) return true;
+    g.state = 'inRoom';
+    g.mesh.visible = false;
+    setBubble(g, null);
+    g.fac = null;
+    return false;
+  }
+  return false;
+}
+
+// Rydder op hvis en facilitet ændrer sig, og viser sure smileys ved kø
+function updateFacilities() {
+  for (const [i, rt] of facRuntime) {
+    rt.queue = rt.queue.filter((g) => g.state === 'facQueue' && g.fac === i);
+    rt.users = rt.users.map((g) => (g && ['goingIn', 'using'].includes(g.state) && g.fac === i ? g : null));
   }
 }
 
@@ -892,7 +1077,7 @@ function syncRoomRuntime() {
     const rt = roomRuntime[i];
     if (s.type === 'room') {
       for (const t of TASKS) if (!rt.badges[t.key]) rt.badges[t.key] = makeBadge(t.icon);
-      if (!rt.sleep) rt.sleep = el('bubble wide', '💤 Optaget');
+      if (!rt.sleep) rt.sleep = el('tag', '💤 Optaget');
     } else if (!rt.angry) {
       rt.angry = el('bubble', '😠');
     }
@@ -982,7 +1167,7 @@ function updateZones(dt) {
     if (zoneProgress >= 1) { collectPile(); activeZone = null; zoneProgress = 0; }
   } else if (z.kind === 'task') {
     const slot = state.slots[z.i];
-    if (roomRuntime[z.i].occupied && roomRuntime[z.i].occupied.state === 'inRoom') {
+    if (isOccupied(z.i)) {
       toast('Der er en gæst på værelset – vent til de tjekker ud.', 2, 'busy', 5);
       return;
     }
@@ -1330,7 +1515,7 @@ function updateStaff(dt) {
       } else if (s.state === 'clean') {
         const { i, key } = s.target;
         const slot = state.slots[i];
-        if (roomRuntime[i].occupied?.state === 'inRoom') { /* vent */ } else {
+        if (isOccupied(i)) { /* vent */ } else {
           slot.wear[key] = Math.max(0, slot.wear[key] - CFG.cleanerRate * dt);
           spawnSparkle(taskPos(i, key), dt * 0.5);
           updateRoomDirt();
@@ -1351,7 +1536,7 @@ function findCleaningJob() {
   state.slots.forEach((slot, i) => {
     if (slot.type !== 'room') return;
     const rt = roomRuntime[i];
-    if (rt.occupied?.state === 'inRoom') return;
+    if (isOccupied(i)) return;
     for (const t of TASKS) {
       const w = slot.wear[t.key];
       if (w > bestW && !rt.cleaner?.[t.key] && !(activeZone && activeZone.id === `task-${i}-${t.key}`)) {
@@ -1694,4 +1879,4 @@ document.getElementById('bk-load').addEventListener('click', () => {
 });
 
 // Til test i browseren
-window.__game = { cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
+window.__game = { spawnGuest, cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
