@@ -4,6 +4,7 @@ import {
   mat, rbox, makePerson, animatePerson, makeSafe, makeBed, makePlant,
   makeBucket, makeToilet, makeTreadmill, makeDumbbellRack, makeMoneyStack, makeArrow,
   makeWardrobe, makeMirror, makeTvSet, makeChair, makeSmallTable, makeRug, makeCleaningCart, makeHotelSign, makeFlowerBed,
+  makeGuestBook, makeLaptop, makeDeskPhone, makeDeskBell, makeReceptionSign,
 } from './models.js';
 import { sound } from './sound.js';
 import { ensureUI } from './ui.js';
@@ -295,13 +296,26 @@ function buildWorld() {
   const top = rbox(dx1 - dx0 + 0.12, 0.08, 0.92, COLORS.deskTop, 0.04);
   top.position.set((dx0 + dx1) / 2, 0.88, DESK_Z);
   world.add(desk, top);
+  // Skilt på fronten
+  const rsign = makeReceptionSign();
+  rsign.position.set(0, 0.5, DESK_Z + 0.42);
+  world.add(rsign);
+  // Ting på skranken ved hver plads
+  const TOP = 0.92;
   for (let i = 0; i < spots; i++) {
-    const sign = rbox(0.6, 0.34, 0.04, COLORS.carpet, 0.03);
-    sign.position.set(i * SPOT_DX, 0.45, DESK_Z + 0.42);
-    world.add(sign);
-    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#e8b630'));
-    bell.position.set(i * SPOT_DX + 0.5, 0.92, DESK_Z + 0.1);
-    world.add(bell);
+    const x = i * SPOT_DX;
+    const book = makeGuestBook();
+    book.position.set(x - 0.5, TOP, DESK_Z + 0.18);
+    book.rotation.y = 0.15;
+    const bell = makeDeskBell();
+    bell.position.set(x + 0.55, TOP, DESK_Z + 0.25);
+    const laptop = makeLaptop();
+    laptop.position.set(x + 0.02, TOP, DESK_Z - 0.12);
+    laptop.rotation.y = Math.PI + 0.12;   // skærmen vender mod receptionisten
+    const phone = makeDeskPhone();
+    phone.position.set(x - 0.55, TOP, DESK_Z - 0.2);
+    phone.rotation.y = Math.PI - 0.3;
+    world.add(book, bell, laptop, phone);
   }
   blockRects.push({ x0: SAFE.x - 0.55, x1: dx1 + 0.2, z0: DESK_Z - 0.6, z1: DESK_Z + 0.6 });
 

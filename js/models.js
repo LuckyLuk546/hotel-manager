@@ -835,3 +835,121 @@ export function makeHotelSign(text = 'Hotel Moltenow') {
   g.traverse((o) => { if (o.isMesh && o !== face) o.castShadow = true; });
   return g;
 }
+
+// ---------------------------------------------------------------- Receptionen
+export function makeGuestBook() {
+  const g = new THREE.Group();
+  const cover = rbox(0.42, 0.025, 0.3, '#7a2a2a', 0.01);
+  cover.position.y = 0.012;
+  g.add(cover);
+  for (const sx of [-1, 1]) {
+    const page = rbox(0.19, 0.02, 0.27, '#fbf6e8', 0.008);
+    page.position.set(sx * 0.1, 0.032, 0);
+    page.rotation.z = -sx * 0.06;
+    g.add(page);
+    for (let k = 0; k < 4; k++) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.002, 0.008), mat('#9aa3b5'));
+      line.position.set(sx * 0.1, 0.044, -0.08 + k * 0.05);
+      g.add(line);
+    }
+  }
+  const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.2, 8), mat('#1f3f8a'));
+  pen.rotation.set(Math.PI / 2, 0, 0.5);
+  pen.position.set(0.16, 0.05, 0.02);
+  g.add(pen);
+  return g;
+}
+
+export function makeLaptop() {
+  const g = new THREE.Group();
+  const base = rbox(0.4, 0.025, 0.28, '#c8ccd4', 0.01);
+  base.position.y = 0.012;
+  const keys = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.003, 0.15), mat('#5a5f6b'));
+  keys.position.set(0, 0.026, -0.02);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.003, 0.06), mat('#aeb3bd'));
+  pad.position.set(0, 0.026, 0.09);
+  const lid = new THREE.Group();
+  lid.position.set(0, 0.025, -0.14);
+  lid.rotation.x = 0.35;
+  const lidBox = rbox(0.4, 0.27, 0.015, '#c8ccd4', 0.01);
+  lidBox.position.y = 0.135;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.23), new THREE.MeshLambertMaterial({ color: '#2c6fb0', emissive: '#3d8fe0', emissiveIntensity: 0.6 }));
+  screen.position.set(0, 0.135, 0.009);
+  const logo = new THREE.Mesh(new THREE.CircleGeometry(0.03, 12), mat('#ffffff'));
+  logo.position.set(0, 0.14, -0.009);
+  logo.rotation.y = Math.PI;
+  lid.add(lidBox, screen, logo);
+  g.add(base, keys, pad, lid);
+  return g;
+}
+
+export function makeDeskPhone() {
+  const g = new THREE.Group();
+  const base = rbox(0.2, 0.06, 0.18, '#2a2a2e', 0.025);
+  base.position.y = 0.03;
+  const panel = rbox(0.1, 0.01, 0.1, '#3a3a40', 0.005);
+  panel.position.set(0.03, 0.065, 0.02);
+  panel.rotation.x = -0.2;
+  g.add(base, panel);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.018), mat('#e8e8ec'));
+    b.position.set(0.0 + c * 0.028, 0.072, -0.005 + r * 0.028);
+    g.add(b);
+  }
+  // Rør
+  const handset = new THREE.Group();
+  handset.position.set(-0.06, 0.08, 0);
+  const grip = rbox(0.045, 0.03, 0.2, '#2a2a2e', 0.015);
+  const ear = rbox(0.06, 0.035, 0.05, '#2a2a2e', 0.015);
+  ear.position.z = -0.09;
+  const mouth = ear.clone();
+  mouth.position.z = 0.09;
+  handset.add(grip, ear, mouth);
+  g.add(handset);
+  // Krøllet ledning
+  const cord = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 6, 16, Math.PI * 1.5), mat('#2a2a2e'));
+  cord.rotation.y = Math.PI / 2;
+  cord.position.set(-0.11, 0.04, 0.07);
+  g.add(cord);
+  return g;
+}
+
+export function makeDeskBell() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.08, 0.025, 20), mat('#3a2a1e'));
+  base.position.y = 0.012;
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.065, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhongMaterial({ color: '#e8b630', shininess: 80, specular: '#fff2b0' }));
+  dome.position.y = 0.025;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.03, 8), mat('#c9962a'));
+  stem.position.y = 0.1;
+  const button = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), new THREE.MeshPhongMaterial({ color: '#f2c94c', shininess: 80 }));
+  button.position.y = 0.118;
+  g.add(base, dome, stem, button);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+
+export function makeReceptionSign() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, 128);
+  bg.addColorStop(0, '#8e2333'); bg.addColorStop(1, '#5e1422');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 512, 128);
+  g.strokeStyle = '#f2c94c'; g.lineWidth = 8; g.strokeRect(8, 8, 496, 112);
+  const gold = g.createLinearGradient(0, 30, 0, 100);
+  gold.addColorStop(0, '#fff1a8'); gold.addColorStop(1, '#d9a030');
+  g.font = '900 62px Georgia, "Times New Roman", serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = gold;
+  g.fillText('RECEPTION', 256, 68);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const grp = new THREE.Group();
+  const plate = rbox(1.3, 0.34, 0.04, '#e2b13c', 0.02);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 0.3), new THREE.MeshBasicMaterial({ map: t }));
+  face.position.z = 0.022;
+  grp.add(plate, face);
+  return grp;
+}
