@@ -77,18 +77,34 @@ const SPAWN = new THREE.Vector3(0.7, 0, 14.5);
 const EXIT = new THREE.Vector3(-0.7, 0, 15);
 
 const rowZ = (r) => 1.5 - r * ROW_PITCH;
+// Flere gange: hver gang har 7 værelser på hver side (14 pladser). Når en gang er fuld,
+// starter en ny ved siden af – først til højre, så til venstre, så længere ude osv.
+// Gangene forbindes af en tværgang langs lobbyens bagkant.
+const ROWS_PER_CORR = 7;
+const SLOTS_PER_CORR = ROWS_PER_CORR * 2;
+const CORR_SPACING = 2 * (CORR + 2 * ROOM_HALF);   // 12,6
+const HALL = { z0: 4.0, z1: 6.2, zc: 5.1 };
+function corrX(c) {
+  if (c === 0) return 0;
+  const k = Math.ceil(c / 2);
+  return (c % 2 === 1 ? 1 : -1) * k * CORR_SPACING;
+}
 function slotInfo(i) {
-  const row = Math.floor(i / 2);
-  const side = i % 2 === 0 ? -1 : 1;
+  const c = Math.floor(i / SLOTS_PER_CORR);
+  const j = i % SLOTS_PER_CORR;
+  const row = Math.floor(j / 2);
+  const side = j % 2 === 0 ? -1 : 1;
+  const ox = corrX(c);
   const cz = rowZ(row);
-  const cx = side * (CORR + ROOM_HALF);
+  const cx = ox + side * (CORR + ROOM_HALF);
   return {
-    row, side, cx, cz,
-    inner: new THREE.Vector3(side * (CORR + 0.8), 0, cz + 1.4),
-    outer: new THREE.Vector3(side * 0.7, 0, cz + 1.4),
+    c, ox, row, side, cx, cz,
+    inner: new THREE.Vector3(ox + side * (CORR + 0.8), 0, cz + 1.4),
+    outer: new THREE.Vector3(ox + side * 0.7, 0, cz + 1.4),
     center: new THREE.Vector3(cx, 0, cz),
   };
 }
+let corridorCount = 1;   // sættes i buildWorld
 
 // ================================================================ Tilstand
 const state = {
@@ -274,8 +290,16 @@ function buildWorld() {
   facDoors.clear();
 
   const maxIdx = Math.max(0, ...state.slots.map((x, k) => (built(x) ? k : 0)), ...offers.filter((o) => o.slot != null).map((o) => o.slot));
-  const rows = Math.max(1, Math.ceil((maxIdx + 1) / 2));
-  const corrEnd = rowZ(rows - 1) - ROOM_HALF - 0.1;
+  const maxC = Math.floor(maxIdx / SLOTS_PER_CORR);
+  corridorCount = maxC + 1;
+  const rowsIn = (c) => (c < maxC ? ROWS_PER_CORR : Math.max(1, Math.ceil(((maxIdx % SLOTS_PER_CORR) + 1) / 2)));
+  // Tværgang til venstre/højre, hvis der er gange i den side
+  const hallEnd = { '-1': 0, '1': 0 };
+  for (let c = 1; c <= maxC; c++) {
+    const ox = corrX(c);
+    const sg = Math.sign(ox);
+    hallEnd[sg] = Math.max(hallEnd[sg], Math.abs(ox) + CORR + 0.1);
+  }
 
   // Lobby
   floor(LOBBY.x0, LOBBY.x1, LOBBY.z0, LOBBY.z1, COLORS.wood);
@@ -291,8 +315,30 @@ function buildWorld() {
     bed.position.set(sx * 3.2, 0, 11.55);
     world.add(bed);
   }
-  wall(LOBBY.x0, LOBBY.z0, LOBBY.x0, LOBBY.z1);
-  wall(LOBBY.x1, LOBBY.z0, LOBBY.x1, LOBBY.z1);
+  // Lobbyens sidevægge – med åbning ud til tværgangen, hvis den findes
+  wall(LOBBY.x0, hallEnd[-1] ? HALL.z1 : LOBBY.z0, LOBBY.x0, LOBBY.z1);
+  wall(LOBBY.x1, hallEnd[1] ? HALL.z1 : LOBBY.z0, LOBBY.x1, LOBBY.z1);
+  for (const sg of [-1, 1]) {
+    const end = hallEnd[sg];
+    if (!end) continue;
+    const a = sg * Math.abs(LOBBY.x1), b = sg * end;
+    floor(Math.min(a, b), Math.max(a, b), HALL.z0, HALL.z1, COLORS.wood);
+    floor(Math.min(a, b), Math.max(a, b), HALL.zc - 0.5, HALL.zc + 0.5, COLORS.carpet, 0.01);
+    walkRects.push({ x0: sg > 0 ? a - 0.3 : b + 0.15, x1: sg > 0 ? b - 0.15 : a + 0.3, z0: HALL.z0 + 0.15, z1: HALL.z1 - 0.15 });
+    wall(a, HALL.z1, b, HALL.z1);   // forvæg
+    wall(b, HALL.z0, b, HALL.z1);   // endevæg
+    // Bagvæg med åbninger ind til gangene
+    const gaps = [];
+    for (let c = 1; c <= maxC; c++) if (Math.sign(corrX(c)) === sg) gaps.push(corrX(c));
+    gaps.sort((u, v) => Math.abs(u) - Math.abs(v));
+    let from = a;
+    for (const gx of gaps) {
+      const g0 = gx - sg * (CORR + 0.1);
+      wall(from, HALL.z0, g0, HALL.z0);
+      from = gx + sg * (CORR + 0.1);
+    }
+    if (Math.abs(from) < end - 0.05) wall(from, HALL.z0, b, HALL.z0);
+  }
   wall(LOBBY.x0, LOBBY.z1, -1.5, LOBBY.z1);
   wall(1.5, LOBBY.z1, LOBBY.x1, LOBBY.z1);
   wall(LOBBY.x0, LOBBY.z0, -CORR - 0.1, LOBBY.z0);
@@ -336,26 +382,30 @@ function buildWorld() {
   }
   blockRects.push({ x0: SAFE.x - 0.55, x1: dx1 + 0.2, z0: DESK_Z - 0.6, z1: DESK_Z + 0.6 });
 
-  // Korridor
-  floor(-CORR, CORR, corrEnd, LOBBY.z0, COLORS.wood);
-  floor(-1.0, 1.0, corrEnd + 0.3, LOBBY.z0, COLORS.carpetEdge, 0.005);
-  floor(-0.85, 0.85, corrEnd + 0.3, LOBBY.z0, COLORS.carpet, 0.01);
-  walkRects.push({ x0: -CORR + 0.15, x1: CORR - 0.15, z0: corrEnd + 0.2, z1: LOBBY.z0 + 0.5 });
-  wall(-CORR - 0.1, corrEnd, CORR + 0.1, corrEnd);
-
-  // Rækker
+  // Gange og rækker
+  for (let c = 0; c <= maxC; c++) {
+    const ox = corrX(c);
+    const rows = rowsIn(c);
+    const corrEnd = rowZ(rows - 1) - ROOM_HALF - 0.1;
+    const top = c === 0 ? LOBBY.z0 : HALL.z0;
+    floor(ox - CORR, ox + CORR, corrEnd, top, COLORS.wood);
+    floor(ox - 1.0, ox + 1.0, corrEnd + 0.3, top, COLORS.carpetEdge, 0.005);
+    floor(ox - 0.85, ox + 0.85, corrEnd + 0.3, top, COLORS.carpet, 0.01);
+    walkRects.push({ x0: ox - CORR + 0.15, x1: ox + CORR - 0.15, z0: corrEnd + 0.2, z1: top + 0.5 });
+    wall(ox - CORR - 0.1, corrEnd, ox + CORR + 0.1, corrEnd);
   for (let r = 0; r < rows; r++) {
     for (const side of [-1, 1]) {
-      const i = r * 2 + (side === -1 ? 0 : 1);
+      const i = c * SLOTS_PER_CORR + r * 2 + (side === -1 ? 0 : 1);
       const info = slotInfo(i);
       const slot = state.slots[i];
-      const wx = side * (CORR + 0.1);
+      const wx = ox + side * (CORR + 0.1);
       if (!built(slot)) {
         wall(wx, info.cz - ROOM_HALF, wx, info.cz + ROOM_HALF);
         continue;
       }
       buildSlot(i, slot, info);
     }
+  }
   }
 
   // Gnubbesteder: skal kunne gås på, og ikke ved planter (kaktusser!)
@@ -410,8 +460,8 @@ function buildSlot(i, slot, info) {
   }
 
   // Vægge med dør mod korridoren
-  const wx = side * (CORR + 0.1);
-  const far = side * (CORR + 0.1 + ROOM_HALF * 2);
+  const wx = info.ox + side * (CORR + 0.1);
+  const far = info.ox + side * (CORR + 0.1 + ROOM_HALF * 2);
   const doorZ = cz + 1.4;
   wall(wx, z0, wx, doorZ - 0.6);
   wall(wx, doorZ + 0.6, wx, z1);
@@ -657,28 +707,49 @@ function areaOf(p) {
     const info = slotInfo(i);
     if (Math.abs(p.x - info.cx) < ROOM_HALF && Math.abs(p.z - info.cz) < ROOM_HALF) return { kind: 'slot', i };
   }
-  if (Math.abs(p.x) <= CORR + 0.05 && p.z < LOBBY.z0) return { kind: 'corridor' };
+  for (let c = 0; c < corridorCount; c++) {
+    if (Math.abs(p.x - corrX(c)) <= CORR + 0.05 && p.z < (c === 0 ? LOBBY.z0 : HALL.z0)) return { kind: 'corridor', c };
+  }
+  if (Math.abs(p.x) > LOBBY.x1 - 0.05 && p.z >= HALL.z0 - 0.05 && p.z <= HALL.z1 + 0.05) return { kind: 'hall', s: Math.sign(p.x) };
   if (p.z < DESK_Z - 0.6) return { kind: 'back' };
   return { kind: 'front' };
 }
 
 const V = (x, z) => new THREE.Vector3(x, 0, z);
-function exitSeq(a, p) {
-  if (a.kind === 'slot') { const s = slotInfo(a.i); return [s.inner.clone(), s.outer.clone()]; }
-  if (a.kind === 'back') return [V(0, 3.6)];
-  if (a.kind === 'front') return [V(PASS_X, Math.min(Math.max(p.z, DESK_Z + 0.9), 10)), V(PASS_X, 5.2), V(0, 3.6)];
-  return [];
+// Vejen fra et område hen til lobbyens "knudepunkt" (HUB). To ruter mødes i det
+// første fælles punkt, og det punkt springes over, så man ikke går omveje.
+const HUB = V(0, 4.6);
+function corridorToHub(c) {
+  const ox = corrX(c);
+  if (c === 0) return [V(0, 3.6), HUB];
+  const sg = Math.sign(ox);
+  return [V(ox, 3.6), V(ox, HALL.zc), V(sg * (LOBBY.x1 - 0.6), HALL.zc), HUB];
 }
+function exitSeq(a, p) {
+  if (a.kind === 'slot') { const s = slotInfo(a.i); return [s.inner.clone(), s.outer.clone(), ...corridorToHub(s.c)]; }
+  if (a.kind === 'corridor') return corridorToHub(a.c);
+  if (a.kind === 'hall') return [V(p.x, HALL.zc), V(a.s * (LOBBY.x1 - 0.6), HALL.zc), HUB];
+  if (a.kind === 'back') return [HUB];
+  if (a.kind === 'front') return [V(PASS_X, Math.min(Math.max(p.z, DESK_Z + 0.9), 10)), V(PASS_X, 5.2), HUB];
+  return [HUB];
+}
+const samePt = (u, v) => Math.abs(u.x - v.x) < 0.01 && Math.abs(u.z - v.z) < 0.01;
 function getPath(from, to) {
   const a = areaOf(from), b = areaOf(to);
-  if (a.kind === b.kind && (a.kind !== 'slot' || a.i === b.i)) return [to.clone()];
+  if (a.kind === b.kind && (a.kind !== 'slot' || a.i === b.i) && (a.kind !== 'corridor' || a.c === b.c) && (a.kind !== 'hall' || a.s === b.s)) return [to.clone()];
   if ((a.kind === 'back' && b.kind === 'front') || (a.kind === 'front' && b.kind === 'back')) {
     return [V(PASS_X, a.kind === 'front' ? Math.max(from.z, DESK_Z + 0.9) : 5.2),
       V(PASS_X, a.kind === 'front' ? 5.2 : DESK_Z + 0.9), to.clone()];
   }
-  const out = exitSeq(a, from);
-  const into = exitSeq(b, to).reverse();
-  return [...out, ...into, to.clone()];
+  const sa = exitSeq(a, from), sb = exitSeq(b, to);
+  for (let i = 0; i < sa.length; i++) {
+    const j = sb.findIndex((q) => samePt(q, sa[i]));
+    if (j >= 0) {
+      // Gå ikke helt hen til det fælles punkt, hvis begge er i samme gang/område
+      return [...sa.slice(0, i), ...sb.slice(0, j).reverse(), to.clone()].map((v) => v.clone());
+    }
+  }
+  return [...sa, ...sb.reverse(), to.clone()].map((v) => v.clone());
 }
 
 // Flyt en figur langs en sti. Returnerer true når stien er færdig.
@@ -842,11 +913,13 @@ function joyEnd() {
 }
 // Zoom med to fingre (knib) – og musehjul på computer
 let zoom = Number(localStorage.getItem('hotel-moltenow-zoom')) || 1;
-const ZOOM_MIN = 0.5, ZOOM_MAX = 1.8;
+const ZOOM_MIN = 0.5;
+// Man kan zoome længere ud, jo større hotellet bliver
+const zoomMax = () => Math.min(4.5, 1.8 + 0.07 * state.slots.filter(built).length + 0.4 * (corridorCount - 1));
 const pinch = { active: false, d0: 0, z0: 1 };
 const touchDist = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
 function setZoom(z) {
-  zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+  zoom = Math.max(ZOOM_MIN, Math.min(zoomMax(), z));
   try { localStorage.setItem('hotel-moltenow-zoom', String(zoom)); } catch (e) {}
 }
 window.addEventListener('wheel', (e) => { setZoom(zoom * (1 + e.deltaY * 0.001)); e.preventDefault(); }, { passive: false });
@@ -1167,7 +1240,7 @@ function updateGuests(dt) {
 // i stedet for at der står en sur smiley ved faciliteten hele tiden.
 const REQUESTS = {
   bathroom: ['🚽 Kunne I ikke få flere toiletter?', '🚽 Der er altid kø på toilettet…', '🚽 Mangler I ikke et ekstra WC?'],
-  gym: ['🏋️ Gymmet er altid fyldt!', '🏋️ Kunne I ikke få et større gym?'],
+  gym: ['🏋️ Fitnesscentret er altid fyldt!', '🏋️ Kunne I ikke få et større fitnesscenter?'],
   canteen: ['🍽️ Der er ingen ledige borde i kantinen…', '🍽️ Kantinen er for lille!'],
   spa: ['🏊 Poolen er helt fyldt!', '🏊 Kunne I ikke få et badeområde mere?'],
 };
@@ -1234,7 +1307,7 @@ function facSpots(i) {
 const facDoor = (i) => slotInfo(i).outer.clone();
 function facQueuePos(i, q) {
   const info = slotInfo(i);
-  return V(info.side * 0.75, info.cz + 1.4 + 0.65 * (q + 1));
+  return V(info.ox + info.side * 0.75, info.cz + 1.4 + 0.65 * (q + 1));
 }
 
 // Hvilke faciliteter en gæst vil bruge under sit ophold
@@ -1613,7 +1686,7 @@ function computeOffers() {
   {
     const i = takeFree();
     const info = slotInfo(i);
-    list.push(Object.assign(makeOffer(`room-${i}`, V(info.side * 0.55, info.cz + 1.4), '🛏️', 'Værelse', PRICES.room(rooms), () => {
+    list.push(Object.assign(makeOffer(`room-${i}`, V(info.ox + info.side * 0.55, info.cz + 1.4), '🛏️', 'Værelse', PRICES.room(rooms), () => {
       setSlot(i, { type: 'room', wear: { vac: 0, spray: 0, bed: 0, trash: 0 } });
       toast('Nyt værelse bygget! 🛏️', 2);
     }), { slot: i }));
@@ -1621,7 +1694,7 @@ function computeOffers() {
   // Faciliteter
   const fac = [
     { type: 'bathroom', icon: '🚽', label: 'Badeværelse', unlock: UNLOCK.bathroom },
-    { type: 'gym', icon: '🏋️', label: 'Gym', unlock: UNLOCK.gym },
+    { type: 'gym', icon: '🏋️', label: 'Fitness', unlock: UNLOCK.gym },
     { type: 'canteen', icon: '🍽️', label: 'Kantine', unlock: UNLOCK.canteen },
     { type: 'spa', icon: '🏊', label: 'Badeområde', unlock: UNLOCK.spa },
     { type: 'therapy', icon: '🐾', label: 'Dyreterapi', unlock: UNLOCK.therapy, unique: true },
@@ -1633,7 +1706,7 @@ function computeOffers() {
     if (!needed) continue;
     const i = takeFree();
     const info = slotInfo(i);
-    list.push(Object.assign(makeOffer(`${f.type}-${i}`, V(info.side * 0.55, info.cz + 1.4), f.icon, f.label, PRICES[f.type](have), () => {
+    list.push(Object.assign(makeOffer(`${f.type}-${i}`, V(info.ox + info.side * 0.55, info.cz + 1.4), f.icon, f.label, PRICES[f.type](have), () => {
       setSlot(i, { type: f.type, wear: { vac: 0, spray: 0, bed: 0, trash: 0 } });
       if (f.type === 'therapy') {
         state.slots[i].animals = [];
@@ -1833,7 +1906,7 @@ function spawnStaff(kind, n) {
 function cleanerHome(n) { return V(-5.2 + (n % 2) * 0.9, 5.4 + Math.floor(n / 2) * 1.2); }
 function cartHome(n) { const h = cleanerHome(n); return V(h.x, h.z - CART_REACH + 0.0); }
 // Vognen parkeres i gangen lige ved siden af værelsesdøren
-function cartPark(i) { const info = slotInfo(i); return V(info.side * 1.0, info.cz + 2.25); }
+function cartPark(i) { const info = slotInfo(i); return V(info.ox + info.side * 1.0, info.cz + 2.25); }
 
 function updateCart(s, dt, moving) {
   const cart = s.cart;
@@ -2199,7 +2272,7 @@ function updateBadges() {
         const guestAtDoor = gst && gst.mesh.visible && gst.mesh.position.distanceTo(V(door.cx, door.cz)) < 1.5;
         door.wantClosed = (occ && !guestAtDoor) || !!window.__forceDoors;
       }
-      if (occ) { rt.sleep.style.display = ''; placeEl(rt.sleep, info.side * (CORR + 0.1), 1.5, info.cz + 1.4); }
+      if (occ) { rt.sleep.style.display = ''; placeEl(rt.sleep, info.ox + info.side * (CORR + 0.1), 1.5, info.cz + 1.4); }
       else rt.sleep.style.display = 'none';
     } else if (rt.angry) {
       if (over.includes(s.type)) { rt.angry.style.display = ''; placeEl(rt.angry, info.cx, 1.8, info.cz); }
@@ -2436,4 +2509,4 @@ document.getElementById('bk-load').addEventListener('click', () => {
 });
 
 // Til test i browseren
-window.__game = { renderer, get doorRects() { return doorRects; }, spawnGuest, cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
+window.__game = { getPath, slotInfo, renderer, get doorRects() { return doorRects; }, spawnGuest, cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
