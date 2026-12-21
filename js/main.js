@@ -810,7 +810,7 @@ function randomGuestLook() {
 
 const guests = [];
 const queue = [];
-let spawnTimer = 3;
+let spawnTimer = 2;
 
 function spawnGuest() {
   const mesh = makePerson(randomGuestLook());
@@ -874,10 +874,11 @@ function checkIn() {
 function updateGuests(dt) {
   const lvl = level();
   spawnTimer -= dt;
-  const interval = Math.max(4, 17 - lvl * 1.0);
+  // Flere værelser og højere level = flere gæster
+  const interval = Math.max(2, (9 / Math.sqrt(roomsOwned())) * (1 - Math.min(0.4, lvl * 0.03)));
   if (spawnTimer <= 0) {
     spawnTimer = interval * (0.7 + Math.random() * 0.6);
-    if (queue.length < Math.min(8, roomsOwned() + 2)) spawnGuest();
+    if (queue.length < Math.min(10, roomsOwned() * 2 + 2)) spawnGuest();
   }
 
   const over = overloaded();
