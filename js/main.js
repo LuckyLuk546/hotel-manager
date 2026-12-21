@@ -548,6 +548,7 @@ function setWearBadge(d, w, progress, locked) {
   d.style.transform = `scale(${(0.62 + 0.38 * f).toFixed(2)})`;
   d.classList.toggle('locked', locked);
 }
+const DIRTY = 0.03;   // over dette skal opgaven gøres, før næste gæst kan komme ind
 const wearColor = (w) => (w < 0.35 ? '#2fb67c' : w < 0.75 ? '#f2a22c' : '#e3463c');
 const maxWear = (slot) => Math.max(...TASKS.map((t) => slot.wear[t.key]));
 
@@ -701,9 +702,17 @@ const isOccupied = (i) => STAY_STATES.has(roomRuntime[i]?.occupied?.state);
 function playerCanStep(x, z) {
   if (!walkable(x, z)) return false;
   // Lukket dør til et optaget værelse (men man kan altid gå ud igen)
-  const here = areaOf(player.mesh.position);
+  const cur = player.mesh.position;
+  const here = areaOf(cur);
   for (const d of doorRects) {
-    if (isOccupied(d.i) && inRect(d.rect, x, z) && !(here.kind === 'slot' && here.i === d.i)) {
+    if (!isOccupied(d.i) || (here.kind === 'slot' && here.i === d.i)) continue;
+    if (inRect(d.rect, cur.x, cur.z)) {
+      // Står allerede i døråbningen: må gå ud, men ikke ind i værelset
+      const to = areaOf(V(x, z));
+      if (to.kind === 'slot' && to.i === d.i) return false;
+      continue;
+    }
+    if (inRect(d.rect, x, z)) {
       toast('Værelset er optaget – der er en gæst derinde 💤', 2, 'occupied', 4);
       return false;
     }
@@ -762,7 +771,7 @@ function guestMess() {
   const r = Math.random();
   const [lo, hi] = r < 0.2 ? [0.04, 0.12] : r < 0.75 ? [0.1, 0.28] : r < 0.95 ? [0.22, 0.45] : [0.45, 0.8];
   const m = {};
-  for (const t of TASKS) m[t.key] = (lo + Math.random() * (hi - lo)) * (0.6 + Math.random() * 0.8);
+  for (const t of TASKS) m[t.key] = Math.max(0.08, (lo + Math.random() * (hi - lo)) * (0.6 + Math.random() * 0.8));
   return m;
 }
 let dirtDirty = false;
@@ -781,7 +790,7 @@ function freeRoom() {
   let best = null;
   state.slots.forEach((s, i) => {
     if (s.type !== 'room' || best !== null) return;
-    if (!roomRuntime[i]?.occupied && maxWear(s) < 0.75) best = i;
+    if (!roomRuntime[i]?.occupied && maxWear(s) < DIRTY) best = i;   // skal være helt rent
   });
   return best;
 }
@@ -1112,7 +1121,7 @@ function playerZones() {
     if (s.type !== 'room') return;
     for (const t of TASKS) {
       const id = `task-${i}-${t.key}`;
-      if (s.wear[t.key] >= 0.05 || (activeZone && activeZone.id === id)) zones.push({ id, pos: taskPos(i, t.key), r: 0.65, kind: 'task', i, key: t.key });
+      if (s.wear[t.key] >= DIRTY || (activeZone && activeZone.id === id)) zones.push({ id, pos: taskPos(i, t.key), r: 0.65, kind: 'task', i, key: t.key });
     }
   });
   for (const o of offers) zones.push({ id: o.id, pos: o.pos, kind: 'buy', offer: o, rect: true });
@@ -1532,7 +1541,7 @@ function updateStaff(dt) {
 }
 
 function findCleaningJob() {
-  let best = null, bestW = 0.34;
+  let best = null, bestW = DIRTY;
   state.slots.forEach((slot, i) => {
     if (slot.type !== 'room') return;
     const rt = roomRuntime[i];
@@ -1621,7 +1630,7 @@ function pickArrowTarget() {
     state.slots.forEach((s, i) => {
       if (s.type !== 'room' || isOccupied(i)) return;
       for (const tk of TASKS) {
-        if (s.wear[tk.key] >= 0.75) {
+        if (s.wear[tk.key] >= DIRTY) {
           const tp = taskPos(i, tk.key);
           const d = tp.distanceTo(p);
           if (d < bd) { bd = d; best = tp; }
@@ -1697,7 +1706,7 @@ function updateBadges() {
       for (const t of TASKS) {
         const b = rt.badges[t.key];
         const w = s.wear[t.key];
-        if (w < 0.05) { b.style.display = 'none'; continue; }
+        if (w < DIRTY) { b.style.display = 'none'; continue; }
         const tp = taskPos(i, t.key);
         placeEl(b, tp.x, 1.4, tp.z);
         const active = activeZone?.id === `task-${i}-${t.key}`;
