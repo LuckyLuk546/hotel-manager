@@ -5,6 +5,10 @@ import {
   makeBucket, makeToilet, makeTreadmill, makeDumbbellRack, makeMoneyStack, makeArrow,
 } from './models.js';
 import { sound } from './sound.js';
+import {
+  ANIMALS, makeCounter, makeTableSet, makePool, makeLounger, makeBirdCage, makeAquarium,
+  makeRabbitPen, makeRatCage, makeParrot, makeCornSnake, makeBoa, makeTherapyDecor,
+} from './facilities.js';
 
 // ================================================================ Indstillinger
 const CFG = {
@@ -30,9 +34,12 @@ const PRICES = {
   cleaner: () => 200,
   bathroom: (n) => 300 * Math.pow(2, n),
   gym: (n) => 800 * Math.pow(2, n),
+  canteen: (n) => 1500 * Math.pow(2, n),
+  spa: (n) => 2500 * Math.pow(2, n),
+  therapy: () => 10000,
 };
-const UNLOCK = { receptionist: 2, cleaner: 3, bathroom: 2, gym: 8 };
-const CAPACITY = { bathroom: 4, gym: 10 };
+const UNLOCK = { receptionist: 2, cleaner: 3, bathroom: 2, gym: 8, canteen: 12, spa: 16, therapy: 25 };
+const CAPACITY = { bathroom: 4, gym: 10, canteen: 10, spa: 8 };
 const MAX_RECEPTIONISTS = 3;
 
 const TASKS = [
@@ -44,7 +51,7 @@ const TASKS = [
 
 const COLORS = {
   grass: '#86cf5a', wood: '#f1bb8c', carpet: '#d9443f', carpetEdge: '#b8322f',
-  roomFloor: '#f4a8a2', dirty: '#5e5048', bath: '#a6d8f0', gym: '#b9bdc8',
+  roomFloor: '#f4a8a2', dirty: '#5e5048', bath: '#a6d8f0', gym: '#b9bdc8', canteen: '#f6e3b4', spa: '#d4eef5', therapy: '#cfe8c0',
   wall: '#f6dfc4', wallCap: '#fff3e2', wallBand: '#e2703c', door: '#f2892d',
   desk: '#f5d49a', deskTop: '#ffe7b8',
 };
@@ -101,7 +108,9 @@ const roomsOwned = () => count('room');
 const spotsCount = () => Math.min(MAX_RECEPTIONISTS, state.receptionists + 1);
 
 function xpTotal() {
+  const animals = state.slots.reduce((n, s) => n + (s.animals ? s.animals.length : 0), 0);
   return roomsOwned() * 10 + count('bathroom') * 25 + count('gym') * 30
+    + count('canteen') * 40 + count('spa') * 50 + count('therapy') * 100 + animals * 20
     + state.receptionists * 15 + state.cleaners * 15;
 }
 function levelFromXp(xp) { return 1 + Math.floor(Math.sqrt(xp / 12)); }
@@ -112,7 +121,9 @@ function overloaded() {
   const rooms = roomsOwned();
   const list = [];
   if (rooms >= 3 && rooms > count('bathroom') * CAPACITY.bathroom) list.push('bathroom');
-  if (count('gym') > 0 && rooms > count('gym') * CAPACITY.gym) list.push('gym');
+  for (const t of ['gym', 'canteen', 'spa']) {
+    if (count(t) > 0 && rooms > count(t) * CAPACITY[t]) list.push(t);
+  }
   return list;
 }
 
@@ -160,6 +171,7 @@ scene.add(grass);
 let world = new THREE.Group();
 scene.add(world);
 let walkRects = [];
+let facilityAnims = [];
 let blockRects = [];
 const roomFloors = new Map(); // slot-index -> mesh
 
@@ -202,6 +214,7 @@ function buildWorld() {
   scene.add(world);
   walkRects = [];
   blockRects = [];
+  facilityAnims = [];
   roomFloors.clear();
 
   const nSlots = state.slots.length + offers.filter((o) => o.slot != null).length;
@@ -272,7 +285,7 @@ function buildWorld() {
 function buildSlot(i, slot, info) {
   const { cx, cz, side } = info;
   const x0 = cx - ROOM_HALF, x1 = cx + ROOM_HALF, z0 = cz - ROOM_HALF, z1 = cz + ROOM_HALF;
-  const color = slot.type === 'room' ? COLORS.roomFloor : slot.type === 'bathroom' ? COLORS.bath : COLORS.gym;
+  const color = { room: COLORS.roomFloor, bathroom: COLORS.bath, gym: COLORS.gym, canteen: COLORS.canteen, spa: COLORS.spa, therapy: COLORS.therapy }[slot.type];
   const f = floor(x0, x1, z0, z1, color);
   if (slot.type === 'room') {
     f.material = new THREE.MeshLambertMaterial({ color });
@@ -331,7 +344,53 @@ function buildSlot(i, slot, info) {
     rack.position.set(cx + side * 1.4, 0, cz + 1.3);
     world.add(rack);
     blockRects.push({ x0: Math.min(cx + side * 0.5, cx + side * 2.4), x1: Math.max(cx + side * 0.5, cx + side * 2.4), z0: cz - 2.1, z1: cz - 0.3 });
+  } else if (slot.type === 'canteen') {
+    const counter = makeCounter();
+    counter.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    counter.position.set(cx + side * 1.9, 0, cz - 0.4);
+    world.add(counter);
+    blockRects.push(sideRect(cx, side, 1.5, 2.4, cz - 1.6, cz + 0.8));
+    for (const [xl, zl] of [[0.4, -1.6], [-1.2, -1.6], [0.4, 0.2], [-1.2, 0.2]]) {
+      const t = makeTableSet();
+      t.position.set(cx + side * xl, 0, cz + zl);
+      world.add(t);
+    }
+  } else if (slot.type === 'spa') {
+    const pool = makePool(facilityAnims);
+    pool.position.set(cx + side * 0.95, 0, cz - 0.5);
+    world.add(pool);
+    blockRects.push(sideRect(cx, side, -0.4, 2.4, cz - 2.0, cz + 1.0));
+    for (const [zl, c] of [[-1.5, '#4fb0e0'], [-0.2, '#f2a22c']]) {
+      const l = makeLounger(c);
+      l.position.set(cx - side * 1.25, 0, cz + zl);
+      world.add(l);
+    }
+  } else if (slot.type === 'therapy') {
+    const decor = makeTherapyDecor();
+    decor.position.set(cx + side * 0.1, 0, cz + 0.2);
+    decor.userData.sofa.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    world.add(decor);
+    placeAnimal(makeBirdCage(facilityAnims), info, 1.85, -1.75, 'far');
+    const owned = slot.animals || [];
+    if (owned.includes('fish')) placeAnimal(makeAquarium(facilityAnims), info, 1.85, -0.45, 'far');
+    if (owned.includes('parrot')) placeAnimal(makeParrot(facilityAnims), info, 1.85, 0.95, 'far');
+    if (owned.includes('rats')) placeAnimal(makeRatCage(facilityAnims), info, -1.2, -1.85, 'top');
+    if (owned.includes('rabbit')) placeAnimal(makeRabbitPen(facilityAnims), info, -0.05, -1.65, 'top');
+    if (owned.includes('cornsnake')) placeAnimal(makeCornSnake(facilityAnims), info, -0.55, 1.85, 'bottom');
+    if (owned.includes('boa')) placeAnimal(makeBoa(facilityAnims), info, 0.95, 1.8, 'bottom');
   }
+}
+
+// Rektangel målt fra rummets midte ind mod bagvæggen (xl) – virker for begge sider af gangen
+function sideRect(cx, side, xa, xb, z0, z1) {
+  const a = cx + side * xa, b = cx + side * xb;
+  return { x0: Math.min(a, b), x1: Math.max(a, b), z0, z1 };
+}
+function placeAnimal(obj, info, xl, zl, wallSide) {
+  obj.position.set(info.cx + info.side * xl, 0, info.cz + zl);
+  if (wallSide === 'far') obj.rotation.y = info.side > 0 ? -Math.PI / 2 : Math.PI / 2;
+  else if (wallSide === 'bottom') obj.rotation.y = Math.PI;
+  world.add(obj);
 }
 
 function updateRoomDirt() {
@@ -516,6 +575,7 @@ function joyEnd() {
   joyEl.style.display = 'none';
 }
 window.addEventListener('touchstart', (e) => {
+  if (e.target.closest && e.target.closest('#menu')) return;
   if (input.active) return;
   const t = e.changedTouches[0];
   joyStart(t.identifier, t.clientX, t.clientY);
@@ -529,7 +589,7 @@ window.addEventListener('touchend', (e) => {
   for (const t of e.changedTouches) if (t.identifier === input.id) joyEnd();
 });
 window.addEventListener('touchcancel', joyEnd);
-window.addEventListener('mousedown', (e) => joyStart('mouse', e.clientX, e.clientY));
+window.addEventListener('mousedown', (e) => { if (!e.target.closest('#menu')) joyStart('mouse', e.clientX, e.clientY); });
 window.addEventListener('mousemove', (e) => { if (input.id === 'mouse') joyMove(e.clientX, e.clientY); });
 window.addEventListener('mouseup', () => { if (input.id === 'mouse') joyEnd(); });
 window.addEventListener('keydown', (e) => { keys.add(e.key.toLowerCase()); sound.unlock(); });
@@ -937,17 +997,23 @@ function computeOffers() {
   const fac = [
     { type: 'bathroom', icon: '🚽', label: 'Badeværelse', unlock: UNLOCK.bathroom },
     { type: 'gym', icon: '🏋️', label: 'Gym', unlock: UNLOCK.gym },
+    { type: 'canteen', icon: '🍽️', label: 'Kantine', unlock: UNLOCK.canteen },
+    { type: 'spa', icon: '🏊', label: 'Badeområde', unlock: UNLOCK.spa },
+    { type: 'therapy', icon: '🐾', label: 'Dyreterapi', unlock: UNLOCK.therapy, unique: true },
   ];
   for (const f of fac) {
     if (rooms < f.unlock) continue;
     const have = count(f.type);
-    const needed = have === 0 || overloaded().includes(f.type);
+    const needed = have === 0 || (!f.unique && overloaded().includes(f.type));
     if (!needed) continue;
     const i = next++;
     const info = slotInfo(i);
     list.push(Object.assign(makeOffer(`${f.type}-${i}`, V(info.side * 0.55, info.cz + 1.4), f.icon, f.label, PRICES[f.type](have), () => {
       state.slots[i] = { type: f.type, wear: { vac: 0, spray: 0, bed: 0, trash: 0 } };
-      toast(`${f.label} bygget! ${f.icon}`, 2);
+      if (f.type === 'therapy') {
+        state.slots[i].animals = [];
+        toast('Dyreterapirum bygget! 🐾 Gå ind i rummet for at tilføje dyr.', 3.5);
+      } else toast(`${f.label} bygget! ${f.icon}`, 2);
     }), { slot: i }));
   }
   // Receptionist
@@ -1285,6 +1351,54 @@ function updateBadges() {
   });
 }
 
+// ================================================================ Dyremenu i dyreterapirummet
+const menuEl = document.getElementById('menu');
+const menuList = document.getElementById('menu-list');
+let menuKey = '';
+function therapySlotHere() {
+  const a = areaOf(player.mesh.position);
+  return a.kind === 'slot' && state.slots[a.i].type === 'therapy' ? a.i : null;
+}
+function updateAnimalMenu() {
+  const i = therapySlotHere();
+  if (i === null) { menuEl.classList.remove('show'); menuKey = ''; return; }
+  menuEl.classList.add('show');
+  const slot = state.slots[i];
+  slot.animals = slot.animals || [];
+  const key = i + '|' + slot.animals.join() + '|' + ANIMALS.map((a) => state.money >= a.price).join();
+  if (key === menuKey) return;
+  menuKey = key;
+  menuList.innerHTML = '<div class="row owned"><span>🐦 Fugle</span><b>✓</b></div>' + ANIMALS.map((a) => {
+    const owned = slot.animals.includes(a.key);
+    const can = state.money >= a.price;
+    return `<button class="row ${owned ? 'owned' : can ? '' : 'poor'}" data-key="${a.key}" ${owned ? 'disabled' : ''}>
+      <span>${a.icon} ${a.name}</span><b>${owned ? '✓' : a.price.toLocaleString('da-DK') + ' 💵'}</b></button>`;
+  }).join('');
+}
+menuList.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-key]');
+  if (!btn) return;
+  sound.unlock();
+  const i = therapySlotHere();
+  if (i === null) return;
+  const a = ANIMALS.find((x) => x.key === btn.dataset.key);
+  const slot = state.slots[i];
+  if (slot.animals.includes(a.key)) return;
+  if (state.money < a.price) {
+    sound.error();
+    btn.classList.add('shake');
+    setTimeout(() => btn.classList.remove('shake'), 400);
+    toast('Ikke penge nok', 1.5);
+    return;
+  }
+  state.money -= a.price;
+  slot.animals.push(a.key);
+  sound.buy();
+  toast(`${a.icon} ${a.name} er flyttet ind!`, 2);
+  menuKey = '';
+  afterPurchase();
+});
+
 // ================================================================ Kamera
 const camTarget = new THREE.Vector3();
 function updateCamera(dt, snap = false) {
@@ -1341,6 +1455,8 @@ function frame() {
   }
   updateOfferMeshes(dt);
   updateBadges();
+  for (const a of facilityAnims) a(t);
+  updateAnimalMenu();
 
   if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) toastEl.classList.remove('show'); }
   saveTimer += dt;
