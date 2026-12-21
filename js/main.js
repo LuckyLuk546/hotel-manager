@@ -1159,6 +1159,42 @@ function updateGuests(dt) {
     if (g.bubble) placeEl(g.bubble, g.mesh.position.x, 1.75 + g.mesh.position.y, g.mesh.position.z);
   }
   updateFacilities();
+  updateRequests(dt);
+}
+
+// ---------------------------------------------------------------- Ønsker fra gæsterne
+// Er en facilitet for lille (eller mangler), spørger gæsterne i receptionen efter mere,
+// i stedet for at der står en sur smiley ved faciliteten hele tiden.
+const REQUESTS = {
+  bathroom: ['🚽 Kunne I ikke få flere toiletter?', '🚽 Der er altid kø på toilettet…', '🚽 Mangler I ikke et ekstra WC?'],
+  gym: ['🏋️ Gymmet er altid fyldt!', '🏋️ Kunne I ikke få et større gym?'],
+  canteen: ['🍽️ Der er ingen ledige borde i kantinen…', '🍽️ Kantinen er for lille!'],
+  spa: ['🏊 Poolen er helt fyldt!', '🏊 Kunne I ikke få et badeområde mere?'],
+};
+const NO_BATHROOM = '🚽 Er der slet ingen toiletter her?';
+let requestTimer = 6, requestIdx = 0;
+function updateRequests(dt) {
+  requestTimer -= dt;
+  for (const g of guests) {
+    if (g.reqEl) {
+      g.reqTime -= dt;
+      if (g.reqTime <= 0 || !g.mesh.visible) { g.reqEl.remove(); g.reqEl = null; }
+      else placeEl(g.reqEl, g.mesh.position.x, 2.05, g.mesh.position.z);
+    }
+  }
+  if (requestTimer > 0) return;
+  requestTimer = 18 + Math.random() * 10;
+  const over = overloaded();
+  if (!over.length) return;
+  const type = over[requestIdx++ % over.length];
+  const lines = type === 'bathroom' && count('bathroom') === 0 ? [NO_BATHROOM] : REQUESTS[type];
+  if (!lines) return;
+  // Den forreste i køen spørger – ellers en gæst ved pengeskabet
+  const g = queue[0] || guests.find((x) => x.state === 'toPile' && x.mesh.visible);
+  if (!g || g.reqEl) return;
+  g.reqEl = el('bubble wide request');
+  g.reqEl.textContent = pick(lines);
+  g.reqTime = 4.5;
 }
 
 // ================================================================ Faciliteter i brug (kø og pladser)
@@ -1355,8 +1391,6 @@ function syncRoomRuntime() {
     if (s.type === 'room') {
       for (const t of TASKS) if (!rt.badges[t.key]) rt.badges[t.key] = makeBadge(t.icon);
       if (!rt.sleep) rt.sleep = el('tag', '💤 Optaget');
-    } else if (!rt.angry) {
-      rt.angry = el('bubble', '😠');
     }
   });
 }

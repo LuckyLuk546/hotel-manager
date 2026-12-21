@@ -195,3 +195,5 @@ html, body {
 }
 #speed-btn:active { transform: scale(.92); }
 @keyframes speedGlow { 50% { box-shadow: 0 0 0 4px rgba(255, 210, 80, .35), 0 0 22px 7px rgba(255, 190, 40, .95); } }
+.bubble.request { font-size: 13px; padding: 0 12px; height: 34px; margin-top: -48px; background: #fffbe8; border: 2px solid #f2c94c; }
+.bubble.request::after { border-top-color: #f2c94c; }
