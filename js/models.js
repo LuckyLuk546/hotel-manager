@@ -340,3 +340,67 @@ export function makeArrow() {
   g.add(head, shaft);
   return g;
 }
+
+// ---------------------------------------------------------------- Pengeskab
+// setCash(0..1) viser hvor fyldt skabet er (bundter indeni og ovenpå).
+export function makeSafe() {
+  const g = new THREE.Group();
+  const W = 0.8, H = 0.95, D = 0.7, t = 0.07;
+  const steel = '#4a5568', inside = '#262b35';
+  const panel = (w, h, d, x, y, z, c = steel) => {
+    const m = rbox(w, h, d, c, 0.025);
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  };
+  panel(W, H, t, 0, H / 2, -D / 2 + t / 2);            // bagside
+  panel(t, H, D, -W / 2 + t / 2, H / 2, 0);            // venstre
+  panel(t, H, D, W / 2 - t / 2, H / 2, 0);             // højre
+  panel(W, t, D, 0, H - t / 2, 0);                     // top
+  panel(W, t, D, 0, t / 2, 0);                         // bund
+  panel(W - 2 * t, 0.03, D - t, 0, H / 2, 0.01, '#3a414e'); // hylde
+  const back = panel(W - 2 * t, H - 2 * t, 0.01, 0, H / 2, -D / 2 + t + 0.01, inside);
+  back.castShadow = false;
+  // Fødder
+  for (const sx of [-1, 1]) panel(0.12, 0.05, 0.12, sx * (W / 2 - 0.1), -0.02, 0.2, '#2a2f3a');
+
+  // Åben dør med drejeknap og håndtag
+  const hinge = new THREE.Group();
+  hinge.position.set(-W / 2, 0, D / 2);
+  hinge.rotation.y = -2.6;
+  const door = rbox(W, H, 0.08, steel, 0.03);
+  door.position.set(W / 2, H / 2, 0.04);
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 20), mat('#d9b44a'));
+  dial.rotation.x = Math.PI / 2;
+  dial.position.set(W / 2, H / 2 + 0.1, 0.1);
+  const handle = rbox(0.05, 0.22, 0.05, '#d9b44a', 0.02);
+  handle.position.set(W / 2 + 0.2, H / 2 - 0.12, 0.1);
+  hinge.add(door, dial, handle);
+  g.add(hinge);
+
+  // Pengebundter
+  const slots = [];
+  for (const shelfY of [t + 0.05, H / 2 + 0.06]) {
+    for (let col = 0; col < 2; col++) {
+      for (let layer = 0; layer < 3; layer++) {
+        slots.push([-0.15 + col * 0.31, shelfY + layer * 0.075, 0.03]);
+      }
+    }
+  }
+  for (let i = 0; i < 6; i++) slots.push([-0.17 + (i % 2) * 0.34, H + 0.05 + Math.floor(i / 2) * 0.09, 0]);
+  const bundles = slots.map(([x, y, z], i) => {
+    const b = rbox(0.28, 0.07, 0.2, i % 2 ? '#3ccf4e' : '#35bd46', 0.02);
+    const band = rbox(0.06, 0.075, 0.205, '#f2e6b8', 0.01);
+    b.add(band);
+    b.position.set(x, y, z);
+    b.visible = false;
+    g.add(b);
+    return b;
+  });
+  g.userData.cash = 0;
+  g.userData.setCash = (f) => {
+    const n = Math.round(Math.max(0, Math.min(1, f)) * bundles.length);
+    bundles.forEach((b, i) => { b.visible = i < n || (f > 0 && i === 0); });
+  };
+  return g;
+}

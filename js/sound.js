@@ -58,29 +58,86 @@ export const sound = {
   levelUp() {
     [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, { vol: 0.1, type: 'triangle', delay: i * 0.09 }));
   },
+  // Miav lavet med formant-syntese: en stemme (savtak) der filtreres gennem
+  // tre "mund-resonanser", som glider fra 'mi' over 'a' til 'ou'.
   meow(name) {
     const c = ac();
     if (!c || c.state !== 'running') return;
     const p = CAT_PITCH[name] || 1;
-    const t0 = c.currentTime;
-    const o = c.createOscillator();
-    const f = c.createBiquadFilter();
-    const g = c.createGain();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(420 * p, t0);
-    o.frequency.linearRampToValueAtTime(780 * p, t0 + 0.18);
-    o.frequency.linearRampToValueAtTime(520 * p, t0 + 0.5);
-    f.type = 'bandpass';
-    f.Q.value = 3;
-    f.frequency.setValueAtTime(900 * p, t0);
-    f.frequency.linearRampToValueAtTime(1600 * p, t0 + 0.2);
-    f.frequency.linearRampToValueAtTime(800 * p, t0 + 0.5);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.05);
-    g.gain.setValueAtTime(0.25, t0 + 0.3);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.55);
-    o.connect(f).connect(g).connect(c.destination);
-    o.start(t0);
-    o.stop(t0 + 0.6);
+    const t0 = c.currentTime + 0.02;
+    const short = Math.random() < 0.3;               // nogle gange et kort "mrrp"
+    const dur = short ? 0.32 : 0.6 + Math.random() * 0.3;
+    const f0 = (short ? 600 : 520) * p;
+
+    const voice = c.createOscillator();
+    voice.type = 'sawtooth';
+    voice.frequency.setValueAtTime(f0 * 0.8, t0);
+    voice.frequency.linearRampToValueAtTime(f0 * 1.22, t0 + dur * 0.3);
+    voice.frequency.linearRampToValueAtTime(f0 * 1.1, t0 + dur * 0.6);
+    voice.frequency.exponentialRampToValueAtTime(f0 * 0.72, t0 + dur);
+
+    const vib = c.createOscillator();
+    vib.frequency.value = 6.5;
+    const vibAmt = c.createGain();
+    vibAmt.gain.value = f0 * 0.018;
+    vib.connect(vibAmt).connect(voice.frequency);
+
+    const mix = c.createGain();
+    mix.gain.value = 1;
+    const sp = Math.sqrt(p);
+    const formants = [
+      { f: [380, 950, 520], q: 7, g: 1.0 },
+      { f: [2100, 1550, 950], q: 9, g: 0.55 },
+      { f: [3300, 2900, 2500], q: 12, g: 0.22 },
+    ];
+    for (const fm of formants) {
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = fm.q;
+      bp.frequency.setValueAtTime(fm.f[0] * sp, t0);
+      bp.frequency.linearRampToValueAtTime(fm.f[1] * sp, t0 + dur * 0.35);
+      bp.frequency.linearRampToValueAtTime(fm.f[2] * sp, t0 + dur);
+      const g = c.createGain();
+      g.gain.value = fm.g;
+      voice.connect(bp).connect(g).connect(mix);
+    }
+
+    // Lidt luft/ånde
+    const nBuf = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate);
+    const data = nBuf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const noise = c.createBufferSource();
+    noise.buffer = nBuf;
+    const nf = c.createBiquadFilter();
+    nf.type = 'bandpass';
+    nf.frequency.value = 2600 * sp;
+    nf.Q.value = 1.2;
+    const ng = c.createGain();
+    ng.gain.value = 0.06;
+    noise.connect(nf).connect(ng).connect(mix);
+
+    // Lydstyrke-kurve (og en "rrr"-rullen på den korte variant)
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.exponentialRampToValueAtTime(0.5, t0 + 0.05);
+    env.gain.setValueAtTime(0.5, t0 + dur * 0.55);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    if (short) {
+      const trill = c.createOscillator();
+      trill.frequency.value = 28;
+      const tg = c.createGain();
+      tg.gain.value = 0.25;
+      trill.connect(tg).connect(env.gain);
+      trill.start(t0); trill.stop(t0 + dur);
+    }
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 5000;
+    const out = c.createGain();
+    out.gain.value = 0.55;
+    mix.connect(env).connect(lp).connect(out).connect(c.destination);
+
+    voice.start(t0); vib.start(t0); noise.start(t0);
+    voice.stop(t0 + dur + 0.05); vib.stop(t0 + dur + 0.05); noise.stop(t0 + dur + 0.05);
   },
 };

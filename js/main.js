@@ -1,10 +1,11 @@
 // Hotel Manager – Hotel Moltenow
 import * as THREE from 'three';
 import {
-  mat, rbox, makePerson, animatePerson, makeCat, animateCat, makeBed, makePlant,
+  mat, rbox, makePerson, animatePerson, makeSafe, makeBed, makePlant,
   makeBucket, makeToilet, makeTreadmill, makeDumbbellRack, makeMoneyStack, makeArrow,
 } from './models.js';
 import { sound } from './sound.js';
+import { Cat } from './cats.js';
 import {
   ANIMALS, makeCounter, makeTableSet, makePool, makeLounger, makeBirdCage, makeAquarium,
   makeRabbitPen, makeRatCage, makeParrot, makeCornSnake, makeBoa, makeTherapyDecor,
@@ -63,8 +64,10 @@ const ROW_PITCH = 5;
 const LOBBY = { x0: -6, x1: 6, z0: 4, z1: 11 };
 const DESK_Z = 7;
 const SPOT_DX = 2.2;
-const PASS_X = -2.5;
-const PILE = new THREE.Vector3(-4.0, 0, 8.4);
+const PASS_X = -3.6;
+const SAFE = new THREE.Vector3(-2.15, 0, 7.0);   // pengeskab ved skranken
+const PAY = new THREE.Vector3(-2.15, 0, 8.0);    // her lægger gæsterne pengene
+const PILE = SAFE;
 const SPAWN = new THREE.Vector3(0.7, 0, 14.5);
 const EXIT = new THREE.Vector3(-0.7, 0, 15);
 
@@ -99,7 +102,9 @@ function load() {
     Object.assign(state, s);
   } catch (e) { /* ingen gemt spil */ }
 }
+let noSave = false;
 function save() {
+  if (noSave) return;
   try { localStorage.setItem('hotel-moltenow-save', JSON.stringify(state)); } catch (e) {}
 }
 
@@ -171,6 +176,10 @@ scene.add(grass);
 let world = new THREE.Group();
 scene.add(world);
 let walkRects = [];
+let doorRects = [];   // { i, rect, mesh } – lukkes når værelset er optaget
+let rubCandidates = [];
+let rubSpots = [];
+let plantSpots = [];
 let facilityAnims = [];
 let blockRects = [];
 const roomFloors = new Map(); // slot-index -> mesh
@@ -198,6 +207,23 @@ function wall(x0, z0, x1, z1) {
   g.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
   g.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
   world.add(g);
+  // Steder hvor kattene kan gnubbe sig: ved hjørner/ender af væggen og midt på lange vægge
+  const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+  const nx = -dz, nz = dx;
+  const anchors = [[0, 1], [len, -1]];
+  if (len > 2.2) anchors.push([len / 2 - 0.45, 1]);
+  for (const [a, dirSign] of anchors) {
+    for (const sd of [-1, 1]) {
+      const off = 0.37;
+      const sx = x0 + dx * (a + dirSign * 0.2) + nx * off * sd;
+      const sz = z0 + dz * (a + dirSign * 0.2) + nz * off * sd;
+      rubCandidates.push({
+        start: V(sx, sz),
+        end: V(sx + dx * dirSign * 0.9, sz + dz * dirSign * 0.9),
+        normal: V(-nx * sd, -nz * sd),
+      });
+    }
+  }
 }
 
 function doorPosts(x, z) {
@@ -215,6 +241,9 @@ function buildWorld() {
   walkRects = [];
   blockRects = [];
   facilityAnims = [];
+  rubCandidates = [];
+  plantSpots = [];
+  doorRects = [];
   roomFloors.clear();
 
   const nSlots = state.slots.length + offers.filter((o) => o.slot != null).length;
@@ -236,6 +265,7 @@ function buildWorld() {
     const p = makePlant();
     p.position.set(px, 0, pz);
     world.add(p);
+    plantSpots.push(V(px, pz));
   }
   walkRects.push({ x0: LOBBY.x0 + 0.2, x1: LOBBY.x1 - 0.2, z0: LOBBY.z0 + 0.25, z1: LOBBY.z1 - 0.2 });
 
@@ -255,7 +285,7 @@ function buildWorld() {
     bell.position.set(i * SPOT_DX + 0.5, 0.92, DESK_Z + 0.1);
     world.add(bell);
   }
-  blockRects.push({ x0: dx0 - 0.2, x1: dx1 + 0.2, z0: DESK_Z - 0.6, z1: DESK_Z + 0.6 });
+  blockRects.push({ x0: SAFE.x - 0.55, x1: dx1 + 0.2, z0: DESK_Z - 0.6, z1: DESK_Z + 0.6 });
 
   // Korridor
   floor(-CORR, CORR, corrEnd, LOBBY.z0, COLORS.wood);
@@ -279,7 +309,9 @@ function buildWorld() {
     }
   }
 
-  // Skygge-kamera følger med i updateCamera
+  // Gnubbesteder: skal kunne gås på, og ikke ved planter (kaktusser!)
+  rubSpots = rubCandidates.filter((r) => walkable(r.start.x, r.start.z) && walkable(r.end.x, r.end.z)
+    && !plantSpots.some((pp) => pp.distanceTo(r.start) < 0.9 || pp.distanceTo(r.end) < 0.9));
 }
 
 function buildSlot(i, slot, info) {
@@ -307,6 +339,14 @@ function buildSlot(i, slot, info) {
   walkRects.push({ x0: Math.min(wx - 0.6, wx + 0.6), x1: Math.max(wx - 0.6, wx + 0.6), z0: doorZ - 0.5, z1: doorZ + 0.5 });
 
   if (slot.type === 'room') {
+    const door = rbox(0.12, 0.95, 1.12, '#c9772c', 0.03);
+    door.position.set(wx, 0.48, doorZ);
+    const sign = rbox(0.04, 0.22, 0.4, '#e3463c', 0.02);
+    sign.position.set(-side * 0.08, 0.2, 0);
+    door.add(sign);
+    door.visible = false;
+    world.add(door);
+    doorRects.push({ i, mesh: door, rect: { x0: Math.min(wx - 0.6, wx + 0.6), x1: Math.max(wx - 0.6, wx + 0.6), z0: doorZ - 0.5, z1: doorZ + 0.5 } });
     const bed = makeBed(['#f7b8c8', '#b9d7f7', '#c9efb5', '#f7e1a8'][i % 4]);
     bed.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
     bed.position.set(cx + side * 1.15, 0, cz - 0.6);
@@ -321,6 +361,7 @@ function buildSlot(i, slot, info) {
     const plant = makePlant();
     plant.position.set(cx + side * 1.95, 0, cz - 1.95);
     world.add(plant);
+    plantSpots.push(V(cx + side * 1.95, cz - 1.95));
   } else if (slot.type === 'bathroom') {
     for (let k = 0; k < 3; k++) {
       const t = makeToilet();
@@ -494,6 +535,15 @@ function setBadge(d, progress, color, icon) {
   if (color) d.style.setProperty('--c', color);
   if (icon && d.firstChild.textContent !== icon) d.firstChild.textContent = icon;
 }
+// Opgave-ikon: fyldes op nedefra i takt med snavset, vokser lidt og bliver grå med lås når værelset er optaget
+function setWearBadge(d, w, progress, locked) {
+  const f = Math.min(1, w / 0.75);
+  const col = wearColor(w);
+  d.style.setProperty('--deg', Math.round(progress * 360) + 'deg');
+  d.firstChild.style.background = `linear-gradient(to top, ${col} ${Math.round(f * 100)}%, rgba(255,255,255,.9) ${Math.round(f * 100)}%)`;
+  d.style.transform = `scale(${(0.62 + 0.38 * f).toFixed(2)})`;
+  d.classList.toggle('locked', locked);
+}
 const wearColor = (w) => (w < 0.35 ? '#2fb67c' : w < 0.75 ? '#f2a22c' : '#e3463c');
 const maxWear = (slot) => Math.max(...TASKS.map((t) => slot.wear[t.key]));
 
@@ -525,7 +575,10 @@ function updateHud() {
   levelEl.textContent = l;
   const a = xpForLevel(l), b = xpForLevel(l + 1);
   xpFill.style.width = Math.round(((xp - a) / (b - a)) * 100) + '%';
+  document.getElementById('xp-text').textContent = `${xp - a} / ${b - a} XP`;
   if (lastLevel && l > lastLevel) {
+    const st = document.getElementById('star-svg');
+    st.classList.remove('pop'); void st.getBoundingClientRect(); st.classList.add('pop');
     toast(`⭐ Hotellet er nu level ${l}! Flere gæster på vej.`, 3);
     sound.levelUp();
   }
@@ -575,7 +628,7 @@ function joyEnd() {
   joyEl.style.display = 'none';
 }
 window.addEventListener('touchstart', (e) => {
-  if (e.target.closest && e.target.closest('#menu')) return;
+  if (e.target.closest && e.target.closest('.ui')) return;
   if (input.active) return;
   const t = e.changedTouches[0];
   joyStart(t.identifier, t.clientX, t.clientY);
@@ -589,7 +642,7 @@ window.addEventListener('touchend', (e) => {
   for (const t of e.changedTouches) if (t.identifier === input.id) joyEnd();
 });
 window.addEventListener('touchcancel', joyEnd);
-window.addEventListener('mousedown', (e) => { if (!e.target.closest('#menu')) joyStart('mouse', e.clientX, e.clientY); });
+window.addEventListener('mousedown', (e) => { if (!e.target.closest('.ui')) joyStart('mouse', e.clientX, e.clientY); });
 window.addEventListener('mousemove', (e) => { if (input.id === 'mouse') joyMove(e.clientX, e.clientY); });
 window.addEventListener('mouseup', () => { if (input.id === 'mouse') joyEnd(); });
 window.addEventListener('keydown', (e) => { keys.add(e.key.toLowerCase()); sound.unlock(); });
@@ -606,6 +659,20 @@ function readInput() {
   return { x, z, m: Math.min(1, m) };
 }
 
+const isOccupied = (i) => roomRuntime[i]?.occupied?.state === 'inRoom';
+function playerCanStep(x, z) {
+  if (!walkable(x, z)) return false;
+  // Lukket dør til et optaget værelse (men man kan altid gå ud igen)
+  const here = areaOf(player.mesh.position);
+  for (const d of doorRects) {
+    if (isOccupied(d.i) && inRect(d.rect, x, z) && !(here.kind === 'slot' && here.i === d.i)) {
+      toast('Værelset er optaget – der er en gæst derinde 💤', 2, 'occupied', 4);
+      return false;
+    }
+  }
+  return true;
+}
+
 function updatePlayer(dt) {
   const inp = readInput();
   const pos = player.mesh.position;
@@ -613,9 +680,9 @@ function updatePlayer(dt) {
   if (moving) {
     const sp = CFG.playerSpeed * inp.m * dt;
     const nx = pos.x + inp.x * sp, nz = pos.z + inp.z * sp;
-    if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; }
-    else if (walkable(nx, pos.z)) pos.x = nx;
-    else if (walkable(pos.x, nz)) pos.z = nz;
+    if (playerCanStep(nx, nz)) { pos.x = nx; pos.z = nz; }
+    else if (playerCanStep(nx, pos.z)) pos.x = nx;
+    else if (playerCanStep(pos.x, nz)) pos.z = nz;
     turnTowards(player.mesh, inp.x, inp.z, dt);
   }
   animatePerson(player.mesh, dt, moving);
@@ -639,7 +706,7 @@ function randomGuestLook() {
 
 const guests = [];
 const queue = [];
-let spawnTimer = 2;
+let spawnTimer = 3;
 
 function spawnGuest() {
   const mesh = makePerson(randomGuestLook());
@@ -650,6 +717,16 @@ function spawnGuest() {
   guests.push(g);
   queue.push(g);
 }
+
+// Hvor meget en gæst sviner: de fleste er normale, nogle er pæne, nogle sviner meget
+function guestMess() {
+  const r = Math.random();
+  const [lo, hi] = r < 0.2 ? [0.04, 0.12] : r < 0.75 ? [0.1, 0.28] : r < 0.95 ? [0.22, 0.45] : [0.45, 0.8];
+  const m = {};
+  for (const t of TASKS) m[t.key] = (lo + Math.random() * (hi - lo)) * (0.6 + Math.random() * 0.8);
+  return m;
+}
+let dirtDirty = false;
 
 function queuePos(i) { return V(0, DESK_Z + 1.05 + i * 0.8); }
 
@@ -693,10 +770,10 @@ function checkIn() {
 function updateGuests(dt) {
   const lvl = level();
   spawnTimer -= dt;
-  const interval = Math.max(2.6, 9.5 - lvl * 0.7);
+  const interval = Math.max(4, 17 - lvl * 1.0);
   if (spawnTimer <= 0) {
     spawnTimer = interval * (0.7 + Math.random() * 0.6);
-    if (queue.length < 9) spawnGuest();
+    if (queue.length < Math.min(8, roomsOwned() + 2)) spawnGuest();
   }
 
   const over = overloaded();
@@ -731,22 +808,27 @@ function updateGuests(dt) {
       if (!moving) {
         g.state = 'inRoom';
         g.stay = CFG.stayMin + Math.random() * (CFG.stayMax - CFG.stayMin);
+        g.stayTotal = g.stay;
+        g.mess = guestMess();
         g.mesh.visible = false;
       }
     } else if (g.state === 'inRoom') {
       g.stay -= dt;
+      // Snavset bygger sig op lidt efter lidt, mens gæsten er der
+      const slot = state.slots[g.room];
+      for (const t of TASKS) {
+        slot.wear[t.key] = Math.min(1, slot.wear[t.key] + g.mess[t.key] * (dt / g.stayTotal));
+      }
+      dirtDirty = true;
       if (g.stay <= 0) {
-        const slot = state.slots[g.room];
-        for (const t of TASKS) {
-          slot.wear[t.key] = Math.min(1, slot.wear[t.key] + CFG.wearMin + Math.random() * (CFG.wearMax - CFG.wearMin));
-        }
         roomRuntime[g.room].occupied = null;
         g.mesh.visible = true;
         g.state = 'toPile';
         const unhappy = over.length > 0;
         g.pay = Math.round((12 + lvl * 2) * (unhappy ? 0.7 : 1));
-        setBubble(g, unhappy ? '😠' : null);
-        g.path = getPath(g.mesh.position, V(PILE.x + 0.9, PILE.z + 0.2));
+        g.unhappy = unhappy;
+        setBubble(g, null);
+        g.path = getPath(g.mesh.position, PAY.clone());
         g.room = null;
         updateRoomDirt();
       }
@@ -755,9 +837,10 @@ function updateGuests(dt) {
       if (!moving) {
         state.pile += g.pay;
         sound.coinDrop();
+        turnTowards(g.mesh, 0, -1, 1);
         refreshPile();
         g.state = 'leaving';
-        if (!g.mood) setBubble(g, '😊');
+        if (!g.unhappy) setBubble(g, '😊');
         g.path = [V(-1.2, 10.8), EXIT.clone()];
       }
     } else if (g.state === 'leaving') {
@@ -782,8 +865,8 @@ function syncRoomRuntime() {
     if (!roomRuntime[i]) roomRuntime[i] = { occupied: null, badges: {}, sleep: null, angry: null };
     const rt = roomRuntime[i];
     if (s.type === 'room') {
-      for (const t of TASKS) if (!rt.badges[t.key]) { rt.badges[t.key] = makeBadge(t.icon); rt.badges[t.key].classList.add('small'); }
-      if (!rt.sleep) rt.sleep = el('bubble', '💤');
+      for (const t of TASKS) if (!rt.badges[t.key]) rt.badges[t.key] = makeBadge(t.icon);
+      if (!rt.sleep) rt.sleep = el('bubble wide', '💤 Optaget');
     } else if (!rt.angry) {
       rt.angry = el('bubble', '😠');
     }
@@ -818,7 +901,7 @@ function playerZones() {
     if (s.type !== 'room') return;
     for (const t of TASKS) {
       const id = `task-${i}-${t.key}`;
-      if (s.wear[t.key] >= 0.2 || (activeZone && activeZone.id === id)) zones.push({ id, pos: taskPos(i, t.key), r: 0.65, kind: 'task', i, key: t.key });
+      if (s.wear[t.key] >= 0.05 || (activeZone && activeZone.id === id)) zones.push({ id, pos: taskPos(i, t.key), r: 0.65, kind: 'task', i, key: t.key });
     }
   });
   for (const o of offers) zones.push({ id: o.id, pos: o.pos, kind: 'buy', offer: o, rect: true });
@@ -826,7 +909,8 @@ function playerZones() {
 }
 
 function zoneContains(z, p) {
-  if (z.rect) return Math.abs(p.x - z.pos.x) < 0.85 && Math.abs(p.z - z.pos.z) < 0.65;
+  if (z.kind === 'pile') return Math.abs(p.x - SAFE.x) < 1.0 && Math.abs(p.z - SAFE.z) < 1.5;
+  if (z.rect) return Math.abs(p.x - z.pos.x) < 0.75 && Math.abs(p.z - z.pos.z) < 0.75;
   return Math.hypot(p.x - z.pos.x, p.z - z.pos.z) < z.r;
 }
 
@@ -860,6 +944,11 @@ function updateZones(dt) {
 
   if (z.kind === 'serve') {
     if (!queue.length) { zoneProgress = 0; return; }
+    if (freeRoom() === null) {
+      zoneProgress = 0;
+      toast('Ingen ledige værelser – gør rent eller byg flere!', 2.5, 'noroom', 6);
+      return;
+    }
     zoneProgress += dt / CFG.checkInTime;
     if (zoneProgress >= 1) { zoneProgress = 0; checkIn(); }
   } else if (z.kind === 'pile') {
@@ -885,6 +974,15 @@ function updateZones(dt) {
   } else if (z.kind === 'buy') {
     const o = z.offer;
     if (o.locked) return;
+    if (state.money < o.price) {
+      sound.error();
+      o.errorTime = 1.4;
+      toast(`Ikke penge nok – du mangler ${Math.ceil(o.price - state.money)} 💵`, 2);
+      zoneLocked = z.id;
+      activeZone = null;
+      zoneProgress = 0;
+      return;
+    }
     zoneProgress += dt / CFG.buyTime;
     o.progress = Math.min(1, zoneProgress);
     if (zoneProgress >= 1) {
@@ -907,20 +1005,21 @@ function updateZones(dt) {
 }
 
 // ================================================================ Pengebunken
-let pileMesh = null;
+const safe = makeSafe();
+safe.position.copy(SAFE);
+scene.add(safe);
 const pileBadge = makeBadge('💵', '#2fb67c');
 pileBadge.classList.add('bounce');
+let safeShrink = 0;
 function refreshPile() {
-  if (pileMesh) scene.remove(pileMesh);
-  const n = Math.min(24, Math.ceil(state.pile / 10));
-  pileMesh = n > 0 ? makeMoneyStack(n) : null;
-  if (pileMesh) { pileMesh.position.copy(PILE); scene.add(pileMesh); }
+  safe.userData.cash = Math.min(1, state.pile / 150);
+  safe.userData.setCash(safe.userData.cash);
 }
 function collectPile() {
   const amount = state.pile;
   if (amount <= 0) return;
   state.pile = 0;
-  refreshPile();
+  safeShrink = 0.45;
   sound.coins();
   const s = toScreen(PILE.x, 0.8, PILE.z);
   const f = document.createElement('div');
@@ -1020,7 +1119,7 @@ function computeOffers() {
   if (rooms >= UNLOCK.receptionist && state.receptionists < MAX_RECEPTIONISTS) {
     const n = state.receptionists;
     const x = n === 0 ? SPOT_DX : n * SPOT_DX;
-    list.push(makeOffer(`recep-${n}`, V(x, 5.0), '🛎️', 'Receptionist', PRICES.receptionist(n), () => {
+    list.push(makeOffer(`recep-${n}`, V(x, 4.85), '🛎️', 'Receptionist', PRICES.receptionist(n), () => {
       state.receptionists++;
       spawnStaff('receptionist', state.receptionists - 1);
       toast('Receptionist ansat! Hun tager imod gæsterne.', 2.5);
@@ -1040,50 +1139,70 @@ function computeOffers() {
 }
 
 function drawOffer(ctx, o) {
-  const W = 256, H = 200;
+  const W = 256, H = 256;
   ctx.clearRect(0, 0, W, H);
   const affordable = state.money >= o.price && !o.locked;
   // Baggrund
-  ctx.fillStyle = 'rgba(60, 40, 30, 0.16)';
-  roundRect(ctx, 10, 10, W - 20, H - 20, 26);
+  ctx.fillStyle = affordable ? 'rgba(255, 170, 60, 0.30)' : 'rgba(60, 40, 30, 0.20)';
+  roundRect(ctx, 8, 8, W - 16, H - 16, 30);
   ctx.fill();
-  // Fremdrift (fylder fra venstre)
+  // Fremdrift (fylder nedefra)
   if (o.progress > 0) {
     ctx.save();
-    roundRect(ctx, 10, 10, W - 20, H - 20, 26);
+    roundRect(ctx, 8, 8, W - 16, H - 16, 30);
     ctx.clip();
-    ctx.fillStyle = 'rgba(255, 160, 40, 0.75)';
-    ctx.fillRect(10, 10, (W - 20) * o.progress, H - 20);
+    ctx.fillStyle = 'rgba(255, 150, 30, 0.85)';
+    const h = (H - 16) * o.progress;
+    ctx.fillRect(8, H - 8 - h, W - 16, h);
     ctx.restore();
   }
   // Hjørnebeslag
   ctx.strokeStyle = o.errorTime > 0 ? '#e3463c' : '#ffffff';
-  ctx.lineWidth = 9;
+  ctx.lineWidth = 10;
   ctx.lineCap = 'round';
-  const L = 34, m = 14;
+  const L = 40, m = 14;
   for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) {
     ctx.beginPath();
     ctx.moveTo(x, y + sy * L); ctx.quadraticCurveTo(x, y, x + sx * L, y);
     ctx.stroke();
   }
-  // Ikon
-  ctx.font = '60px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(o.errorTime > 0 ? '❌' : o.icon, W / 2, 78);
+  // Navn på det man køber
+  ctx.font = '900 30px -apple-system, "Arial Rounded MT Bold", sans-serif';
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#2b2b2b';
+  ctx.strokeText(o.label, W / 2, 46);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(o.label, W / 2, 46);
+  // Ikon i hvid cirkel (fuld dækkevne, så emojien ikke bliver gennemsigtig)
+  ctx.beginPath();
+  ctx.arc(W / 2, 118, 44, 0, Math.PI * 2);
+  ctx.fillStyle = o.errorTime > 0 ? '#ffe1de' : '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = affordable ? '#ff9a2e' : '#bdb3a8';
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000000';
+  ctx.font = '54px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  ctx.fillText(o.errorTime > 0 ? '❌' : o.icon, W / 2, 121);
   // Pris
-  ctx.font = '900 46px -apple-system, "Arial Rounded MT Bold", sans-serif';
-  const shown = o.locked ? '' : String(Math.ceil(o.price * (1 - o.progress)));
   if (o.locked) {
     ctx.font = '800 22px -apple-system, sans-serif';
-    ctx.fillStyle = '#fff';
-    ctx.fillText(o.lockText, W / 2, 150);
-  } else {
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 6;
     ctx.strokeStyle = '#2b2b2b';
-    ctx.strokeText(shown, W / 2, 148);
-    ctx.fillStyle = affordable ? '#5df06a' : '#cfcfcf';
-    ctx.fillText(shown, W / 2, 148);
+    ctx.strokeText(o.lockText, W / 2, 200);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(o.lockText, W / 2, 200);
+  } else {
+    const shown = Math.ceil(o.price * (1 - o.progress)).toLocaleString('da-DK');
+    ctx.font = '900 48px -apple-system, "Arial Rounded MT Bold", sans-serif';
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = '#2b2b2b';
+    ctx.strokeText(shown, W / 2, 200);
+    ctx.fillStyle = affordable ? '#5df06a' : '#d6d6d6';
+    ctx.fillText(shown, W / 2, 200);
   }
 }
 function roundRect(ctx, x, y, w, h, r) {
@@ -1104,10 +1223,10 @@ function syncOfferMeshes() {
   for (const o of offers) {
     if (offerMeshes.has(o.id)) continue;
     const c = document.createElement('canvas');
-    c.width = 256; c.height = 200;
+    c.width = 256; c.height = 256;
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.37), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(o.pos.x, 0.03, o.pos.z);
     scene.add(mesh);
@@ -1217,57 +1336,47 @@ function findCleaningJob() {
 }
 
 // ================================================================ Katte: Balder, Mirah og Micah
-const cats = [
-  { name: 'Balder', look: { fur: '#f1e6d8', chest: '#fbf6ef', mask: '#6d5a4f', ears: '#5b4a41', paws: '#a88b78', tail: '#8a7465', eyes: '#4aa3ff', fluffy: true } },
-  { name: 'Mirah', look: { fur: '#1d1d22', eyes: '#c9d84b', fluffy: true } },
-  { name: 'Micah', look: { fur: '#18181c', eyes: '#c9d84b', slim: true } },
-].map((c, k) => {
-  const mesh = makeCat(c.look);
-  mesh.position.set(-3 + k * 2.6, 0, 9.5 - k * 0.6);
-  scene.add(mesh);
-  return { ...c, mesh, path: null, pause: 1 + k * 2, meowCd: 0, bubble: null, bubbleTime: 0 };
-});
-
 function randomCatSpot() {
-  const opts = [V(-4 + Math.random() * 3, 8.5 + Math.random() * 2), V(3 + Math.random() * 2.5, 8.5 + Math.random() * 2), V((Math.random() - 0.5) * 1.6, 3.5 - Math.random() * 3)];
+  const opts = [V(-4.5 + Math.random() * 1.5, 8.8 + Math.random() * 1.6), V(3 + Math.random() * 2.5, 8.5 + Math.random() * 2), V((Math.random() - 0.5) * 1.6, 3.5 - Math.random() * 3)];
   state.slots.forEach((s, i) => {
-    if (s.type === 'room' && !roomRuntime[i]?.occupied) {
+    if (s.type !== 'room' || !isOccupied(i)) {
       const info = slotInfo(i);
       opts.push(V(info.cx - info.side * 0.6, info.cz + 0.9 + Math.random() * 0.8));
     }
   });
   const p = pick(opts);
-  return walkable(p.x, p.z) ? p : V(-3, 9.5);
+  return walkable(p.x, p.z) ? p : V(-4, 9.5);
 }
+
+let lastMeow = -999;
+const catEnv = {
+  getPath,
+  randomSpot: randomCatSpot,
+  rubSpots: () => rubSpots,
+  player: player.mesh,
+  onMeow(c) {
+    if (clock.elapsedTime - lastMeow < 45) return;   // højst én miav pr. 45 sek. i alt
+    lastMeow = clock.elapsedTime;
+    sound.meow(c.name);
+    if (!c.bubble) c.bubble = el('bubble wide');
+    c.bubble.textContent = `🐱 ${c.name}: Miav!`;
+    c.bubbleTime = 2.2;
+  },
+};
+const cats = [
+  new Cat('Balder', { base: '#efe4d6', chest: '#faf5ee', points: '#6b584d', legs: '#e8dccb', paws: '#8f7766', tail: '#7d6a5c', ears: '#5b4a41', eyes: '#4aa3ff', nose: '#7a5f58', long: true }, catEnv, V(-4.5, 9.6)),
+  new Cat('Mirah', { base: '#1d1d22', chest: '#25252b', eyes: '#c9d84b', nose: '#2a2a2e', long: true }, catEnv, V(3.6, 9.8)),
+  new Cat('Micah', { base: '#17171b', eyes: '#b9d84b', nose: '#2a2a2e', slim: true }, catEnv, V(4.6, 8.9)),
+];
+cats.forEach((c) => scene.add(c.mesh));
 
 function updateCats(dt, t) {
   for (const c of cats) {
-    let moving = false;
-    if (c.path?.length) {
-      moving = !followPath(c, dt, CFG.catSpeed);
-    } else {
-      c.pause -= dt;
-      if (c.pause <= 0) {
-        c.pause = 3 + Math.random() * 6;
-        c.path = getPath(c.mesh.position, randomCatSpot());
-      }
-    }
-    animateCat(c.mesh, dt, moving, t);
-
-    // Miav når katten ser spilleren
-    c.meowCd -= dt;
-    const d = c.mesh.position.distanceTo(player.mesh.position);
-    if (d < 2.2 && c.meowCd <= 0) {
-      c.meowCd = 9 + Math.random() * 5;
-      sound.meow(c.name);
-      if (!c.bubble) c.bubble = el('bubble wide');
-      c.bubble.textContent = `🐱 ${c.name}: Miav!`;
-      c.bubbleTime = 2.2;
-    }
+    c.update(dt, t);
     if (c.bubble) {
       c.bubbleTime -= dt;
       if (c.bubbleTime <= 0) { c.bubble.remove(); c.bubble = null; }
-      else placeEl(c.bubble, c.mesh.position.x, 1.0, c.mesh.position.z);
+      else placeEl(c.bubble, c.mesh.position.x, 0.95, c.mesh.position.z);
     }
   }
 }
@@ -1275,38 +1384,77 @@ function updateCats(dt, t) {
 // ================================================================ Guide-pil
 const arrow = makeArrow();
 scene.add(arrow);
-let arrowTarget = null, arrowTimer = 0;
+let arrowTarget = null, arrowTimer = 0, arrowOk = true;
+const arrowGreen = new THREE.MeshLambertMaterial({ color: '#2fd14a', emissive: '#1a7a2a', emissiveIntensity: 0.35 });
+const arrowGrey = new THREE.MeshLambertMaterial({ color: '#a5a5a5', emissive: '#555555', emissiveIntensity: 0.2 });
+arrow.traverse((m) => { if (m.isMesh) m.material = arrowGreen; });
+
+// Pilen viser det mest kritiske sted. Grøn = det kan gøres nu. Grå = ikke penge nok endnu.
+function pickArrowTarget() {
+  const p = player.mesh.position;
+  const hasFree = freeRoom() !== null;
+  const safeSpot = V(SAFE.x, SAFE.z + 1.0);
+  const offerTarget = (o) => {
+    if (!o) return null;
+    if (state.money >= o.price) return [o.pos, true];
+    if (state.money + state.pile >= o.price) return [safeSpot, true]; // hent pengene først
+    return [o.pos, false];
+  };
+
+  // 1. Gæster venter og der er et ledigt værelse – tag imod dem
+  if (state.receptionists === 0 && queue.length && hasFree) return [serveZonePos(), true];
+
+  // 2. Ingen ledige værelser og gæster venter
+  if (!hasFree && queue.length) {
+    let best = null, bd = 1e9;
+    state.slots.forEach((s, i) => {
+      if (s.type !== 'room' || isOccupied(i)) return;
+      for (const tk of TASKS) {
+        if (s.wear[tk.key] >= 0.75) {
+          const tp = taskPos(i, tk.key);
+          const d = tp.distanceTo(p);
+          if (d < bd) { bd = d; best = tp; }
+        }
+      }
+    });
+    if (best && state.cleaners === 0) return [best, true];
+    if (queue.length >= 2) {
+      const t = offerTarget(offers.find((o) => o.id.startsWith('room-')));
+      if (t) return t;
+    }
+  }
+
+  // 3. Overbelastet facilitet
+  const over = overloaded();
+  if (over.length) {
+    const t = offerTarget(offers.find((o) => over.some((ty) => o.id.startsWith(ty + '-'))));
+    if (t) return t;
+  }
+
+  // 4. Penge i pengeskabet
+  if (state.pile >= 10) return [safeSpot, true];
+
+  // 5. Noget man har råd til
+  const o = offers.find((of) => !of.locked && state.money >= of.price);
+  if (o) return [o.pos, true];
+  return null;
+}
+
 function updateArrow(dt, t) {
   arrowTimer -= dt;
   if (arrowTimer <= 0) {
     arrowTimer = 0.4;
-    arrowTarget = null;
-    const p = player.mesh.position;
-    if (state.receptionists === 0 && queue.length && freeRoom() !== null) arrowTarget = serveZonePos();
-    else if (state.pile >= 10) arrowTarget = PILE;
-    else {
-      let best = null, bd = 1e9;
-      state.slots.forEach((s, i) => {
-        if (s.type !== 'room' || state.cleaners > 0) return;
-        if (roomRuntime[i]?.occupied?.state === 'inRoom') return;
-        for (const tk of TASKS) {
-          if (s.wear[tk.key] >= 0.75) {
-            const tp = taskPos(i, tk.key);
-            const d = tp.distanceTo(p);
-            if (d < bd) { bd = d; best = tp; }
-          }
-        }
-      });
-      if (best && freeRoom() === null) arrowTarget = best;
-      else {
-        const o = offers.find((of) => !of.locked && state.money >= of.price);
-        if (o) arrowTarget = o.pos;
-      }
-    }
-    if (arrowTarget && arrowTarget.distanceTo(p) < 1.0) arrowTarget = null;
+    const r = pickArrowTarget();
+    arrowTarget = r ? r[0] : null;
+    arrowOk = r ? r[1] : true;
+    if (arrowTarget && arrowTarget.distanceTo(player.mesh.position) < 0.9) arrowTarget = null;
+    arrow.traverse((m) => { if (m.isMesh) m.material = arrowOk ? arrowGreen : arrowGrey; });
   }
   arrow.visible = !!arrowTarget;
-  if (arrowTarget) arrow.position.set(arrowTarget.x, 1.5 + Math.sin(t * 5) * 0.18, arrowTarget.z);
+  if (arrowTarget) {
+    arrow.position.set(arrowTarget.x, 1.5 + Math.abs(Math.sin(t * 4)) * 0.35, arrowTarget.z);
+    arrow.rotation.y = t * 1.5;
+  }
 }
 
 // ================================================================ Ikoner over verden hver frame
@@ -1317,13 +1465,15 @@ function updateBadges() {
     const sp = serveZonePos();
     serveBadge.style.display = '';
     placeEl(serveBadge, sp.x, 1.9, sp.z + 0.6);
-    setBadge(serveBadge, activeZone?.kind === 'serve' ? zoneProgress : 0, queue.length ? '#2fb67c' : '#9aa3a8');
+    const canCheckIn = queue.length > 0 && freeRoom() !== null;
+    setBadge(serveBadge, activeZone?.kind === 'serve' ? zoneProgress : 0, canCheckIn ? '#2fb67c' : '#9aa3a8');
+    serveBadge.classList.toggle('locked', queue.length > 0 && freeRoom() === null);
   } else serveBadge.style.display = 'none';
 
   // Pengebunken
   if (state.pile > 0) {
     pileBadge.style.display = '';
-    placeEl(pileBadge, PILE.x, 1.6, PILE.z);
+    placeEl(pileBadge, SAFE.x, 1.75, SAFE.z);
     setBadge(pileBadge, activeZone?.kind === 'pile' ? zoneProgress : 0);
   } else pileBadge.style.display = 'none';
 
@@ -1336,13 +1486,16 @@ function updateBadges() {
       for (const t of TASKS) {
         const b = rt.badges[t.key];
         const w = s.wear[t.key];
-        if (w < 0.2) { b.style.display = 'none'; continue; }
+        if (w < 0.05) { b.style.display = 'none'; continue; }
         const tp = taskPos(i, t.key);
         placeEl(b, tp.x, 1.4, tp.z);
         const active = activeZone?.id === `task-${i}-${t.key}`;
-        setBadge(b, active ? zoneProgress : 0, wearColor(w));
+        setWearBadge(b, w, active ? zoneProgress : 0, isOccupied(i));
       }
-      if (rt.occupied?.state === 'inRoom') { rt.sleep.style.display = ''; placeEl(rt.sleep, info.cx + info.side * 0.6, 1.6, info.cz - 0.4); }
+      const occ = isOccupied(i);
+      const door = doorRects.find((d) => d.i === i);
+      if (door) door.mesh.visible = occ;
+      if (occ) { rt.sleep.style.display = ''; placeEl(rt.sleep, info.side * (CORR + 0.1), 1.5, info.cz + 1.4); }
       else rt.sleep.style.display = 'none';
     } else if (rt.angry) {
       if (over.includes(s.type)) { rt.angry.style.display = ''; placeEl(rt.angry, info.cx, 1.8, info.cz); }
@@ -1456,6 +1609,12 @@ function frame() {
   updateOfferMeshes(dt);
   updateBadges();
   for (const a of facilityAnims) a(t);
+  if (dirtDirty) { dirtDirty = false; updateRoomDirt(); }
+  if (safeShrink > 0) {
+    safeShrink -= dt;
+    safe.userData.setCash(Math.max(0, safeShrink / 0.45) * safe.userData.cash);
+    if (safeShrink <= 0) refreshPile();
+  }
   updateAnimalMenu();
 
   if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) toastEl.classList.remove('show'); }
@@ -1468,6 +1627,40 @@ function frame() {
 requestAnimationFrame(frame);
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+window.addEventListener('pagehide', save);
+
+// ================================================================ Backup
+const panel = document.getElementById('panel');
+document.getElementById('settings-btn').addEventListener('click', () => { save(); panel.classList.add('show'); });
+document.getElementById('bk-close').addEventListener('click', () => panel.classList.remove('show'));
+const backupCode = () => 'HM1:' + btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+document.getElementById('bk-copy').addEventListener('click', async () => {
+  const code = backupCode();
+  try { await navigator.clipboard.writeText(code); toast('Backup-kode kopieret ✅ Gem den fx i Noter.', 3); }
+  catch (e) { window.prompt('Kopiér denne backup-kode:', code); }
+});
+document.getElementById('bk-file').addEventListener('click', () => {
+  const blob = new Blob([backupCode()], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `hotel-moltenow-backup-${new Date().toISOString().slice(0, 10)}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+document.getElementById('bk-load').addEventListener('click', () => {
+  const code = (window.prompt('Indsæt din backup-kode:') || '').trim();
+  if (!code) return;
+  try {
+    if (!code.startsWith('HM1:')) throw new Error('format');
+    const data = JSON.parse(decodeURIComponent(escape(atob(code.slice(4)))));
+    if (!Array.isArray(data.slots)) throw new Error('data');
+    localStorage.setItem('hotel-moltenow-save', JSON.stringify(data));
+    noSave = true;
+    location.reload();
+  } catch (e) {
+    toast('Den backup-kode virker ikke 😕', 2.5);
+  }
+});
 
 // Til test i browseren
-window.__game = { get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
+window.__game = { cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };

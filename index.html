@@ -24,15 +24,43 @@
 
   <div id="hud">
     <div id="star">
-      <div id="star-icon"><span id="level">1</span></div>
-      <div id="xp-bar"><div id="xp-fill"></div></div>
+      <svg id="star-svg" viewBox="0 0 100 100" aria-label="Hotel-level">
+        <defs>
+          <linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fff38a"/>
+            <stop offset="0.55" stop-color="#ffc21f"/>
+            <stop offset="1" stop-color="#f08c00"/>
+          </linearGradient>
+          <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff" stop-opacity="0.85"/>
+            <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <path d="M50 6 L62 35 L94 37 L69 57 L77 89 L50 72 L23 89 L31 57 L6 37 L38 35 Z"
+              fill="#ffffff" stroke="#ffffff" stroke-width="12" stroke-linejoin="round"/>
+        <path d="M50 6 L62 35 L94 37 L69 57 L77 89 L50 72 L23 89 L31 57 L6 37 L38 35 Z"
+              fill="url(#sg)" stroke="#c46a00" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M50 13 L59 37 L84 39 L50 46 L16 39 L41 37 Z" fill="url(#shine)"/>
+        <text id="level" x="50" y="62" text-anchor="middle">1</text>
+      </svg>
+      <div id="xp-bar"><div id="xp-fill"></div><span id="xp-text">Level 1</span></div>
     </div>
+    <button id="settings-btn" class="ui" aria-label="Indstillinger">⚙️</button>
     <div id="money"><span id="money-value">0</span><span class="cash">💵</span></div>
   </div>
 
   <div id="toast"></div>
 
-  <div id="menu"><div class="title">🐾 Dyreterapi – tilføj dyr</div><div id="menu-list"></div></div>
+  <div id="panel" class="ui">
+    <div class="title">💾 Gem &amp; backup</div>
+    <p>Spillet gemmer automatisk på telefonen. Lav en backup-kode, hvis du vil kunne hente dit hotel tilbage, fx på en ny telefon.</p>
+    <button id="bk-copy">📋 Kopiér backup-kode</button>
+    <button id="bk-file">⬇️ Gem backup som fil</button>
+    <button id="bk-load">📥 Indlæs backup-kode</button>
+    <button id="bk-close" class="secondary">Luk</button>
+  </div>
+
+  <div id="menu" class="ui"><div class="title">🐾 Dyreterapi – tilføj dyr</div><div id="menu-list"></div></div>
 
   <div id="joystick"><div id="knob"></div></div>
 
