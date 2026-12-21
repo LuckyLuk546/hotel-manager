@@ -858,7 +858,26 @@ const moneyVal = document.getElementById('money-value');
 const levelEl = document.getElementById('level');
 const xpFill = document.getElementById('xp-fill');
 let lastLevel = 0;
+// ---------------------------------------------------------------- Pris pr. gæst
+// Grundpris (stiger med level) ganget med en bonus for hotellets faciliteter.
+const FAC_BONUS = { bathroom: 0.15, gym: 0.2, canteen: 0.25, spa: 0.3, therapy: 0.4 };
+function facilityBonus() {
+  let b = 0;
+  for (const [type, v] of Object.entries(FAC_BONUS)) {
+    const n = count(type);
+    if (n > 0) b += v + Math.min(3, n - 1) * 0.05;
+  }
+  const animals = state.slots.reduce((m, x) => m + (x?.animals ? x.animals.length : 0), 0);
+  return b + animals * 0.05;
+}
+const roomPrice = () => (12 + level() * 2) * (1 + facilityBonus());
+
 function updateHud() {
+  const rateEl = document.getElementById('rate');
+  if (rateEl) {
+    const bonus = Math.round(facilityBonus() * 100);
+    rateEl.textContent = `🛏️ ${Math.round(roomPrice())} pr. gæst` + (bonus ? `  (+${bonus}%)` : '');
+  }
   moneyVal.textContent = Math.floor(state.money).toLocaleString('da-DK');
   const xp = xpTotal();
   const l = levelFromXp(xp);
@@ -1212,7 +1231,7 @@ function updateGuests(dt) {
         g.mesh.visible = true;
         g.state = 'toPile';
         const unhappy = !!g.unhappy;
-        g.pay = Math.round((12 + lvl * 2) * (unhappy ? 0.7 : 1));
+        g.pay = Math.round(roomPrice() * (unhappy ? 0.7 : 1)) + (g.tips || 0);
         g.unhappy = unhappy;
         setBubble(g, null);
         g.path = getPath(g.mesh.position, PAY.clone());
@@ -1437,7 +1456,7 @@ function updateVisit(g, dt) {
     const sp = facSpots(g.fac)[g.spotIdx];
     if (sp && (sp[3] || sp[4])) turnTowards(g.mesh, sp[3], sp[4], dt);
     g.useTime -= dt;
-    if (g.useTime <= 0) backToRoom(g);
+    if (g.useTime <= 0) { g.tips = (g.tips || 0) + 3; backToRoom(g); }   // drikkepenge for en god oplevelse
     return false;
   }
   if (g.state === 'backToRoom') {
@@ -1725,7 +1744,7 @@ function computeOffers() {
       if (f.type === 'therapy') {
         state.slots[i].animals = [];
         toast('Dyreterapirum bygget! 🐾 Gå ind i rummet for at tilføje dyr.', 3.5);
-      } else toast(`${f.label} bygget! ${f.icon}`, 2);
+      } else toast(`${f.label} bygget! ${f.icon} Gæsterne betaler nu ${Math.round(roomPrice())} 💵`, 3);
     }), { slot: i }));
   }
   // Personale: altid synligt i lobbyens nederste hjørner (låst indtil man har nok værelser)

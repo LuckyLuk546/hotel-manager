@@ -21,6 +21,7 @@ export function ensureUI() {
   }
   if (!document.getElementById('settings-btn')) add('<button id="settings-btn" class="ui" aria-label="Indstillinger">⚙️</button>', hud);
   if (!document.getElementById('speed-btn')) add('<button id="speed-btn" class="ui" aria-label="Dobbelt hastighed">⏩</button>', hud);
+  if (!document.getElementById('rate')) add('<div id="rate"></div>', hud);
   if (!document.getElementById('overlay')) add('<div id="overlay"></div>');
   if (!document.getElementById('toast')) add('<div id="toast"></div>');
   if (!document.getElementById('panel')) add(PANEL);
