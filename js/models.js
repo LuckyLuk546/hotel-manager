@@ -998,3 +998,128 @@ export function makeReceptionSign() {
   grp.add(plate, face);
   return grp;
 }
+
+// ---------------------------------------------------------------- Badeværelse
+const porcelain = () => new THREE.MeshPhongMaterial({ color: '#f7f9fb', shininess: 60, specular: '#ffffff' });
+const chrome = () => new THREE.MeshPhongMaterial({ color: '#c9ced6', shininess: 90, specular: '#ffffff' });
+
+// Pissoir (front mod +z), monteret på væg bag sig
+export function makeUrinal() {
+  const g = new THREE.Group();
+  const body = rbox(0.34, 0.5, 0.26, '#f7f9fb', 0.1);
+  body.material = porcelain();
+  body.position.set(0, 0.62, 0.0);
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#dfe7ee', side: THREE.DoubleSide }));
+  bowl.rotation.x = Math.PI / 2;
+  bowl.position.set(0, 0.56, 0.1);
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.25, 8), chrome());
+  pipe.position.set(0, 0.98, -0.06);
+  const flush = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 12), chrome());
+  flush.rotation.x = Math.PI / 2;
+  flush.position.set(0, 0.92, 0.0);
+  g.add(body, bowl, pipe, flush);
+  return g;
+}
+
+export function makeUrinalDivider() {
+  const d = rbox(0.04, 0.6, 0.42, '#b9c3cf', 0.015);
+  d.position.y = 0.65;
+  return d;
+}
+
+// Håndvask-bord med to vaske, haner og spejle (front mod +z)
+export function makeSinkCounter(width = 2.2, sinks = 2) {
+  const g = new THREE.Group();
+  const cab = rbox(width, 0.5, 0.42, '#7a5233', 0.03);
+  cab.position.y = 0.25;
+  const top = rbox(width + 0.06, 0.06, 0.46, '#e9edf2', 0.02);
+  top.position.y = 0.53;
+  g.add(cab, top);
+  for (let k = 0; k < sinks; k++) {
+    const x = -width / 2 + (width / sinks) * (k + 0.5);
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.08, 18), porcelain());
+    basin.position.set(x, 0.58, 0.03);
+    const water = new THREE.Mesh(new THREE.CircleGeometry(0.12, 16), new THREE.MeshLambertMaterial({ color: '#cfe6f2' }));
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(x, 0.62, 0.03);
+    const tap = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.16, 8), chrome());
+    tap.position.set(x, 0.66, -0.14);
+    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 8), chrome());
+    spout.rotation.x = Math.PI / 2;
+    spout.position.set(x, 0.73, -0.1);
+    const soap = rbox(0.06, 0.1, 0.06, '#7ad3c0', 0.02);
+    soap.position.set(x + 0.22, 0.61, -0.12);
+    // Spejl med ramme (lagene har afstand, så de ikke flimrer)
+    const frame = rbox(0.5, 0.42, 0.03, '#c9ced6', 0.02);
+    frame.castShadow = false;
+    frame.position.set(x, 0.86, -0.21);
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.36), new THREE.MeshLambertMaterial({
+      color: '#cfe6f2', emissive: '#6d8da0', emissiveIntensity: 0.25, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    glass.position.set(x, 0.86, -0.18);
+    const streak = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.3), new THREE.MeshBasicMaterial({
+      color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false }));
+    streak.rotation.z = 0.5;
+    streak.position.set(x - 0.06, 0.87, -0.17);
+    g.add(basin, water, tap, spout, soap, frame, glass, streak);
+  }
+  return g;
+}
+
+// Håndtørrer på væggen (front mod +z)
+export function makeHandDryer() {
+  const g = new THREE.Group();
+  const body = rbox(0.3, 0.34, 0.16, '#f2f4f7', 0.06);
+  body.position.y = 0.72;
+  const stripe = rbox(0.28, 0.05, 0.02, '#5fb7e6', 0.01);
+  stripe.position.set(0, 0.8, 0.08);
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.08, 12), chrome());
+  nozzle.position.set(0, 0.52, 0.03);
+  const light = new THREE.Mesh(new THREE.SphereGeometry(0.015, 8, 6), new THREE.MeshLambertMaterial({ color: '#7cf07a', emissive: '#3fbf3a' }));
+  light.position.set(0.09, 0.66, 0.085);
+  g.add(body, stripe, nozzle, light);
+  return g;
+}
+
+// Rundt skilt med symbol (♂/♀), front mod +z
+export function makeRestroomSign(symbol, color) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.arc(64, 64, 60, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 84px -apple-system, "Segoe UI Symbol", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(symbol, 64, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.CircleGeometry(0.13, 24), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+  return m;
+}
+
+// Flisegulv (tekstur)
+let tileTex = null;
+export function makeTileFloor(w, d) {
+  if (!tileTex) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      ctx.fillStyle = (i + j) % 2 ? '#e9f4fa' : '#cfe7f3';
+      ctx.fillRect(i * 32, j * 32, 32, 32);
+    }
+    ctx.strokeStyle = '#b5cfdc'; ctx.lineWidth = 2;
+    for (let k = 0; k <= 4; k++) {
+      ctx.beginPath(); ctx.moveTo(k * 32, 0); ctx.lineTo(k * 32, 128); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, k * 32); ctx.lineTo(128, k * 32); ctx.stroke();
+    }
+    tileTex = new THREE.CanvasTexture(c);
+    tileTex.colorSpace = THREE.SRGBColorSpace;
+    tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
+    tileTex.repeat.set(4, 4);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({ map: tileTex }));
+  m.rotation.x = -Math.PI / 2;
+  m.receiveShadow = true;
+  return m;
+}

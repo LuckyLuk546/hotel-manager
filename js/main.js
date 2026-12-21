@@ -5,6 +5,7 @@ import {
   makeBucket, makeToilet, makeTreadmill, makeDumbbellRack, makeMoneyStack, makeArrow,
   makeWardrobe, makeMirror, makeTvSet, makeChair, makeSmallTable, makeRug, makeCleaningCart, makeHotelSign, makeFlowerBed,
   makeGuestBook, makeLaptop, makeDeskPhone, makeDeskBell, makeReceptionSign,
+  makeUrinal, makeUrinalDivider, makeSinkCounter, makeHandDryer, makeRestroomSign, makeTileFloor,
 } from './models.js';
 import { sound } from './sound.js';
 import { ensureUI } from './ui.js';
@@ -197,6 +198,7 @@ let facilityAnims = [];
 let blockRects = [];
 const roomFloors = new Map(); // slot-index -> mesh
 const roomTvs = new Map();    // slot-index -> skærm-materiale
+const facDoors = new Map();   // slot-index -> båsedøre på badeværelset
 
 function floor(x0, x1, z0, z1, color, y = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.06, z1 - z0), mat(color));
@@ -260,6 +262,7 @@ function buildWorld() {
   doorRects = [];
   roomFloors.clear();
   roomTvs.clear();
+  facDoors.clear();
 
   const nSlots = state.slots.length + offers.filter((o) => o.slot != null).length;
   const rows = Math.max(1, Math.ceil(Math.max(nSlots, 1) / 2));
@@ -487,18 +490,80 @@ function buildSlot(i, slot, info) {
     roomTvs.set(i, tvSet.userData.screen);
     blockRects.push(sideRect(cx, side, -2.4, -1.75, cz - 1.2, cz));
   } else if (slot.type === 'bathroom') {
-    for (let k = 0; k < 3; k++) {
+    const X = (xl) => cx + side * xl;
+    const faceIn = side > 0 ? -Math.PI / 2 : Math.PI / 2;   // vender ind mod rummet fra bagvæggen
+    const faceOut = side > 0 ? Math.PI / 2 : -Math.PI / 2;  // vender ind mod rummet fra væggen mod gangen
+    const tiles = makeTileFloor(4.6, 4.6);
+    tiles.position.set(cx, 0.006, cz);
+    world.add(tiles);
+
+    // Lukkede toiletbåse til kvinder langs bagvæggen
+    const stallZ = [-1.85, -1.0, -0.15];
+    const stallDoors = [];
+    for (const [k, zl] of stallZ.entries()) {
       const t = makeToilet();
-      t.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      t.position.set(cx + side * 1.95, 0, cz - 1.6 + k * 1.2);
+      t.rotation.y = faceIn;
+      t.position.set(X(2.05), 0, cz + zl);
       world.add(t);
-      if (k < 2) {
-        const stall = rbox(1.0, 1.0, 0.08, '#e2574c', 0.02);
-        stall.position.set(cx + side * 1.75, 0.5, cz - 1.0 + k * 1.2);
-        world.add(stall);
-      }
+      const doorHinge = new THREE.Group();
+      doorHinge.userData.dynamic = true;
+      doorHinge.position.set(X(1.25), 0, cz + zl - 0.38);
+      const door = rbox(0.05, 0.9, 0.74, '#f28fb0', 0.015);
+      door.position.set(0, 0.55, 0.37);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), mat('#c9ced6'));
+      knob.position.set(-side * 0.04, 0.55, 0.62);
+      doorHinge.add(door, knob);
+      doorHinge.rotation.y = -side * 1.2;
+      world.add(doorHinge);
+      stallDoors.push({ hinge: doorHinge, open: -side * 1.2 });
     }
-    blockRects.push({ x0: Math.min(cx + side * 1.2, cx + side * 2.4), x1: Math.max(cx + side * 1.2, cx + side * 2.4), z0: cz - 2.4, z1: cz + 1.0 });
+    for (const zl of [-1.425, -0.575, 0.275]) {
+      const wallP = rbox(1.15, 1.0, 0.05, '#efe7f5', 0.015);
+      wallP.position.set(X(1.825), 0.58, cz + zl);
+      world.add(wallP);
+    }
+    const rail = rbox(0.05, 0.05, 2.6, '#c9ced6', 0.01);
+    rail.position.set(X(1.25), 1.1, cz - 0.99);
+    world.add(rail);
+    const fSign = makeRestroomSign('♀', '#e8679a');
+    fSign.position.set(X(1.22), 1.22, cz - 1.0);
+    fSign.rotation.y = faceOut + Math.PI;
+    world.add(fSign);
+    facDoors.set(i, stallDoors);
+    blockRects.push(sideRect(cx, side, 1.2, 2.4, cz - 2.4, cz + 0.3));
+
+    // Pissoirer til mænd på væggen ud mod gangen
+    for (const zl of [-1.9, -1.2, -0.5]) {
+      const u = makeUrinal();
+      u.rotation.y = faceOut;
+      u.position.set(X(-2.2), 0, cz + zl);
+      world.add(u);
+    }
+    for (const zl of [-1.55, -0.85]) {
+      const d = makeUrinalDivider();
+      d.position.set(X(-2.05), 0, cz + zl);
+      d.rotation.y = Math.PI / 2;
+      world.add(d);
+    }
+    const mSign = makeRestroomSign('♂', '#3f7fd1');
+    mSign.position.set(X(-2.28), 1.12, cz - 1.2);
+    mSign.rotation.y = faceOut;
+    world.add(mSign);
+    blockRects.push(sideRect(cx, side, -2.4, -2.0, cz - 2.3, cz - 0.2));
+
+    // Håndvaske med spejle på væggen ved siden af
+    const sinks = makeSinkCounter(2.2, 2);
+    sinks.position.set(X(-0.35), 0, cz - 2.07);
+    world.add(sinks);
+    blockRects.push(sideRect(cx, side, -1.5, 0.8, cz - 2.4, cz - 1.8));
+    // Håndtørrere
+    const dryer1 = makeHandDryer();
+    dryer1.position.set(X(1.0), 0, cz - 2.22);
+    world.add(dryer1);
+    const dryer2 = makeHandDryer();
+    dryer2.rotation.y = faceOut;
+    dryer2.position.set(X(-2.22), 0, cz + 0.3);
+    world.add(dryer2);
   } else if (slot.type === 'gym') {
     for (let k = 0; k < 2; k++) {
       const t = makeTreadmill();
@@ -1087,7 +1152,7 @@ function updateGuests(dt) {
 
 // ================================================================ Faciliteter i brug (kø og pladser)
 // Hvor mange gæster en facilitet kan have på én gang
-const FAC_CAP = { bathroom: 3, gym: 3, canteen: 6, spa: 4, therapy: 4 };
+const FAC_CAP = { bathroom: 6, gym: 3, canteen: 6, spa: 4, therapy: 4 };
 const facRuntime = new Map(); // slot-index -> { users: [guest|null...], queue: [] }
 function facRt(i) {
   if (!facRuntime.has(i)) facRuntime.set(i, { users: new Array(FAC_CAP[state.slots[i].type] || 2).fill(null), queue: [] });
@@ -1105,7 +1170,12 @@ function facSpots(i) {
   const { cx, cz, side } = slotInfo(i);
   const X = (xl) => cx + side * xl;
   switch (s.type) {
-    case 'bathroom': return [0, 1, 2].map((k) => [X(1.55), cz - 1.6 + k * 1.2, 0, side, 0]);
+    case 'bathroom': return [
+      // Pissoirer (mænd) – står med front mod væggen
+      ...[-1.9, -1.2, -0.5].map((zl) => [X(-1.8), cz + zl, 0, -side, 0, 'm']),
+      // Toiletbåse (kvinder)
+      ...[-1.85, -1.0, -0.15].map((zl) => [X(1.8), cz + zl, 0, -side, 0, 'f']),
+    ];
     case 'gym': return [[X(0.9), cz - 1.0, 0.15, 0, -1], [X(1.9), cz - 1.0, 0.15, 0, -1], [X(1.4), cz + 0.8, 0, 0, 1]];
     case 'canteen': return [[0.4, -1.6], [-1.2, -1.6], [0.4, 0.2]].flatMap(([xl, zl]) => [
       [X(xl - 0.65), cz + zl, 0, side, 0], [X(xl + 0.65), cz + zl, 0, -side, 0]]);
@@ -1155,9 +1225,15 @@ function startVisit(g, type) {
   g.path = getPath(g.mesh.position, facDoor(best));
 }
 
+const isFemale = (g) => g.look?.bottom === 'skirt';
+function freeSpotFor(g) {
+  const rt = facRt(g.fac);
+  const spots = facSpots(g.fac);
+  return rt.users.findIndex((u, k) => u === null && (!spots[k]?.[5] || spots[k][5] === (isFemale(g) ? 'f' : 'm')));
+}
 function claimSpot(g) {
   const rt = facRt(g.fac);
-  const k = rt.users.findIndex((u) => u === null);
+  const k = freeSpotFor(g);
   if (k < 0) return false;
   rt.users[k] = g;
   g.spotIdx = k;
@@ -1202,7 +1278,7 @@ function updateVisit(g, dt) {
     const dx = target.x - pos.x, dz = target.z - pos.z, d = Math.hypot(dx, dz);
     g.facWait += dt;
     if (g.facWait > 7) { setBubble(g, qi < 2 ? (g.facWait > 15 ? '😠' : '😤') : null); g.unhappy = true; }
-    if (qi === 0 && rt.users.includes(null)) { rt.queue.shift(); setBubble(g, null); claimSpot(g); return false; }
+    if (freeSpotFor(g) >= 0) { rt.queue.splice(qi, 1); setBubble(g, null); claimSpot(g); return false; }
     if (g.facWait > 26) { setBubble(g, null); backToRoom(g); return false; }   // giver op
     if (d > 0.05) {
       const st = Math.min(d, CFG.guestSpeed * dt);
@@ -1243,6 +1319,15 @@ function updateVisit(g, dt) {
 
 // Rydder op hvis en facilitet ændrer sig, og viser sure smileys ved kø
 function updateFacilities() {
+  // Båsedøre lukker, når en kvinde bruger toilettet
+  for (const [i, doors] of facDoors) {
+    const users = facRuntime.get(i)?.users || [];
+    doors.forEach((d, k) => {
+      const u = users[3 + k];
+      const goal = u && u.state === 'using' ? 0 : d.open;
+      d.hinge.rotation.y += (goal - d.hinge.rotation.y) * 0.15;
+    });
+  }
   for (const [i, rt] of facRuntime) {
     rt.queue = rt.queue.filter((g) => g.state === 'facQueue' && g.fac === i);
     rt.users = rt.users.map((g) => (g && ['goingIn', 'using'].includes(g.state) && g.fac === i ? g : null));
