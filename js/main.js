@@ -44,7 +44,7 @@ const PRICES = {
   spa: (n) => 2500 * Math.pow(2, n),
   therapy: () => 10000,
 };
-const UNLOCK = { receptionist: 2, cleaner: 1, bathroom: 2, gym: 3, canteen: 4, spa: 5, therapy: 6 };   // hvert nyt værelse låser en ny facilitet op
+const UNLOCK = { receptionist: 2, cleaner: 1, bathroom: 2, gym: 3, canteen: 4, spa: 5, therapy: 6 };   // kun badeværelse bruger værelsestallet; resten låses op én ad gangen
 const CAPACITY = { bathroom: 4, gym: 10, canteen: 10, spa: 8 };
 const MAX_RECEPTIONISTS = 3;
 
@@ -1721,10 +1721,7 @@ function computeOffers() {
     const info = slotInfo(i);
     list.push(Object.assign(makeOffer(`room-${i}`, V(info.ox + info.side * 0.55, info.cz + 1.4), '🛏️', 'Værelse', PRICES.room(rooms), () => {
       setSlot(i, { type: 'room', wear: { vac: 0, spray: 0, bed: 0, trash: 0 } });
-      const r = roomsOwned();
-      const NAMES = { bathroom: 'Badeværelse 🚽', gym: 'Fitness 🏋️', canteen: 'Kantine 🍽️', spa: 'Badeområde 🏊', therapy: 'Dyreterapi 🐾' };
-      const nu = Object.keys(NAMES).find((k) => UNLOCK[k] === r);
-      toast(nu ? `Nyt værelse bygget! 🛏️ Ny facilitet låst op: ${NAMES[nu]}` : 'Nyt værelse bygget! 🛏️', nu ? 3.5 : 2);
+      toast('Nyt værelse bygget! 🛏️', 2);
     }), { slot: i }));
   }
   // Faciliteter
@@ -1735,9 +1732,12 @@ function computeOffers() {
     { type: 'spa', icon: '🏊', label: 'Badeområde', unlock: UNLOCK.spa },
     { type: 'therapy', icon: '🐾', label: 'Dyreterapi', unlock: UNLOCK.therapy, unique: true },
   ];
+  // Faciliteterne låses op én ad gangen: den næste kommer frem, når den forrige er bygget
+  let prevBuilt = rooms >= UNLOCK.bathroom;
   for (const f of fac) {
-    if (rooms < f.unlock) continue;
+    if (!prevBuilt) break;
     const have = count(f.type);
+    prevBuilt = have > 0;
     const needed = have === 0 || (!f.unique && overloaded().includes(f.type));
     if (!needed) continue;
     const i = takeFree();
@@ -1747,7 +1747,11 @@ function computeOffers() {
       if (f.type === 'therapy') {
         state.slots[i].animals = [];
         toast('Dyreterapirum bygget! 🐾 Gå ind i rummet for at tilføje dyr.', 3.5);
-      } else toast(`${f.label} bygget! ${f.icon} Gæsterne betaler nu ${Math.round(roomPrice())} 💵`, 3);
+      } else {
+        const nx = fac[fac.indexOf(f) + 1];
+        const unlockTxt = have === 0 && nx ? ` Ny facilitet låst op: ${nx.label} ${nx.icon}` : '';
+        toast(`${f.label} bygget! ${f.icon} Gæsterne betaler nu ${Math.round(roomPrice())} 💵.${unlockTxt}`, 3.5);
+      }
     }), { slot: i }));
   }
   // Personale: altid synligt i lobbyens nederste hjørner (låst indtil man har nok værelser)
