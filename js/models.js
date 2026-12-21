@@ -24,120 +24,284 @@ function mesh(geo, color, shadow = true) {
 }
 
 // ---------------------------------------------------------------- Personer
-// opts: skin, hair, hairStyle ('pony'|'bun'|'short'|'long'), top, vest, bottom ('skirt'|'pants'), bottomColor, apron
+// opts: skin, hair, hairStyle ('pony'|'bun'|'short'|'spiky'|'long'|'bob'|'curly'),
+//       top, vest, bottom ('skirt'|'pants'), bottomColor, apron, shoes, glasses
+const basic = (c) => new THREE.MeshBasicMaterial({ color: c });
+function part(geo, material, shadow = true) {
+  const m = new THREE.Mesh(geo, material);
+  m.castShadow = shadow;
+  return m;
+}
+// En hårlok: en strakt kugle, roteret og placeret i forhold til hovedets midte
+function lock(group, m, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const l = part(new THREE.SphereGeometry(0.1, 14, 10), m);
+  l.scale.set(sx, sy, sz);
+  l.position.set(x, y, z);
+  l.rotation.set(rx, ry, rz);
+  group.add(l);
+  return l;
+}
+
+function buildHair(head, style, color) {
+  const m = mat(color);
+  const hi = mat('#' + new THREE.Color(color).offsetHSL(0, 0, 0.14).getHexString());
+  const tie = mat('#e2463c');
+  const out = { pony: [] };
+
+  // Kalot der dækker issen og bagsiden
+  const cap = part(new THREE.SphereGeometry(0.218, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56), m);
+  cap.position.set(0, 0.012, -0.012);
+  cap.rotation.x = -0.32;
+  head.add(cap);
+  const back = part(new THREE.SphereGeometry(0.212, 18, 14), m);
+  back.position.set(0, -0.02, -0.045);
+  back.scale.set(1.0, 0.95, 0.88);
+  head.add(back);
+  // Glans-stribe
+  const shine = part(new THREE.TorusGeometry(0.17, 0.012, 6, 20, Math.PI * 0.55), hi, false);
+  shine.rotation.set(-0.15, 0, Math.PI * 0.22);
+  shine.position.set(0, 0.07, 0.02);
+  if (style !== 'curly') head.add(shine);
+
+  const bangs = () => {
+    // Pandehår som fejer til siden
+    lock(head, m, 0.75, 0.5, 0.42, -0.08, 0.13, 0.15, 0.5, 0, 0.6);
+    lock(head, m, 0.8, 0.48, 0.42, 0.0, 0.14, 0.16, 0.55, 0, 0.35);
+    lock(head, m, 0.7, 0.45, 0.4, 0.09, 0.12, 0.15, 0.5, 0, 0.1);
+    // Sidelokker foran ørerne
+    lock(head, m, 0.32, 0.85, 0.4, -0.185, -0.02, 0.06, 0, 0, 0.1);
+    lock(head, m, 0.32, 0.85, 0.4, 0.185, -0.02, 0.06, 0, 0, -0.1);
+  };
+
+  if (style === 'pony') {
+    bangs();
+    const tieRing = part(new THREE.TorusGeometry(0.045, 0.016, 8, 14), tie);
+    tieRing.position.set(0, 0.12, -0.2);
+    tieRing.rotation.x = 0.9;
+    head.add(tieRing);
+    // Hestehale: kæde af led der kan svinge
+    let parent = new THREE.Group();
+    parent.position.set(0, 0.14, -0.21);
+    head.add(parent);
+    const root = parent;
+    const sizes = [[0.7, 1.15, 0.68], [0.78, 1.2, 0.72], [0.72, 1.15, 0.66], [0.6, 1.05, 0.55], [0.42, 0.9, 0.4], [0.25, 0.7, 0.25]];
+    sizes.forEach(([sx, sy, sz], i) => {
+      const seg = new THREE.Group();
+      seg.position.set(0, i === 0 ? 0 : -0.1, 0);
+      seg.rotation.x = i === 0 ? 1.1 : -0.2;
+      lock(seg, m, sx, sy, sz, 0, -0.06, 0);
+      parent.add(seg);
+      out.pony.push(seg);
+      parent = seg;
+    });
+    out.ponyRoot = root;
+  } else if (style === 'bun') {
+    bangs();
+    const bun = part(new THREE.SphereGeometry(0.105, 16, 12), m);
+    bun.position.set(0, 0.2, -0.1);
+    head.add(bun);
+    const wrap = part(new THREE.TorusGeometry(0.075, 0.018, 8, 18), hi);
+    wrap.position.set(0, 0.17, -0.09);
+    wrap.rotation.x = 1.2;
+    head.add(wrap);
+  } else if (style === 'short') {
+    for (let i = 0; i < 7; i++) {
+      const a = -1.2 + (i / 6) * 2.4;
+      lock(head, m, 0.45, 0.5, 0.75, Math.sin(a) * 0.12, 0.17 - Math.abs(a) * 0.03, Math.cos(a) * 0.08 + 0.02, -0.6, a * 0.4, -a * 0.3);
+    }
+    lock(head, m, 0.9, 0.4, 0.45, 0.02, 0.13, 0.15, 0.5, 0, 0.3);
+  } else if (style === 'spiky') {
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const spike = part(new THREE.ConeGeometry(0.055, 0.16, 8), m);
+      spike.position.set(Math.sin(a) * 0.11, 0.17, Math.cos(a) * 0.1 - 0.02);
+      spike.rotation.set(Math.cos(a) * 0.7 - 0.2, 0, -Math.sin(a) * 0.7);
+      head.add(spike);
+    }
+    const top = part(new THREE.ConeGeometry(0.06, 0.18, 8), m);
+    top.position.set(0, 0.23, 0);
+    head.add(top);
+  } else if (style === 'long') {
+    bangs();
+    const mass = part(new THREE.CapsuleGeometry(0.17, 0.22, 6, 14), m);
+    mass.position.set(0, -0.15, -0.1);
+    mass.scale.set(1.12, 1, 0.55);
+    head.add(mass);
+    for (const sx of [-1, 1]) {
+      lock(head, m, 0.42, 1.5, 0.45, sx * 0.17, -0.18, 0.03, 0.1, 0, sx * 0.08);
+      lock(head, m, 0.45, 0.45, 0.5, sx * 0.19, -0.33, 0.06, 0, 0, sx * -0.6); // krøllet spids
+    }
+  } else if (style === 'bob') {
+    // Bob: hår rundt om siderne og bagpå, men åbent foran ansigtet
+    const bobMat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
+    const bob = part(new THREE.SphereGeometry(0.235, 22, 16, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.72), bobMat);
+    bob.position.set(0, -0.01, -0.02);
+    bob.scale.set(1.05, 1.0, 0.97);
+    head.add(bob);
+    // Lige pandehår
+    lock(head, m, 1.55, 0.42, 0.5, 0, 0.12, 0.13, 0.35, 0, 0);
+  } else if (style === 'curly') {
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, b = Math.random() * 1.25;
+      const r = 0.2;
+      const c = part(new THREE.SphereGeometry(0.06 + Math.random() * 0.025, 10, 8), i % 4 ? m : hi);
+      c.position.set(Math.sin(b) * Math.cos(a) * r, Math.cos(b) * r + 0.02, Math.sin(b) * Math.sin(a) * r - 0.04);
+      if (c.position.z > 0.12 && c.position.y < 0.08) c.position.z = 0.1;
+      head.add(c);
+    }
+  }
+  return out;
+}
+
 export function makePerson(opts) {
   const o = Object.assign({
     skin: '#f6c9a8', hair: '#5a3825', hairStyle: 'short', top: '#ffffff',
-    vest: null, bottom: 'pants', bottomColor: '#3a3f55', apron: null, shoes: '#222222',
+    vest: null, bottom: 'pants', bottomColor: '#3a3f55', apron: null, shoes: '#2a2a2a', glasses: false,
   }, opts);
+  const skin = mat(o.skin);
+  const skinDark = mat('#' + new THREE.Color(o.skin).offsetHSL(0, 0.05, -0.08).getHexString());
 
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  // Ben (pivot ved hoften)
+  // Ben (pivot ved hoften) med sko
   const legs = [];
   for (const sx of [-0.08, 0.08]) {
     const pivot = new THREE.Group();
     pivot.position.set(sx, 0.42, 0);
-    const leg = mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.38, 10), o.bottom === 'skirt' ? o.skin : o.bottomColor);
-    leg.position.y = -0.19;
-    const shoe = mesh(new THREE.SphereGeometry(0.065, 10, 8), o.shoes);
-    shoe.scale.set(1, 0.6, 1.5);
-    shoe.position.set(0, -0.39, 0.03);
-    pivot.add(leg, shoe);
+    const leg = part(new THREE.CapsuleGeometry(0.05, 0.28, 4, 10), o.bottom === 'skirt' ? skin : mat(o.bottomColor));
+    leg.position.y = -0.18;
+    const shoe = part(new THREE.SphereGeometry(0.065, 12, 8), mat(o.shoes));
+    shoe.scale.set(1, 0.6, 1.55);
+    shoe.position.set(0, -0.375, 0.035);
+    const sole = part(new THREE.BoxGeometry(0.11, 0.02, 0.19), mat('#f3efe8'), false);
+    sole.position.set(0, -0.41, 0.035);
+    pivot.add(leg, shoe, sole);
     body.add(pivot);
     legs.push(pivot);
   }
 
   // Underdel
   if (o.bottom === 'skirt') {
-    const skirt = mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.26, 16), o.bottomColor);
+    const skirt = part(new THREE.CylinderGeometry(0.15, 0.215, 0.27, 20), mat(o.bottomColor));
     skirt.position.y = 0.46;
-    body.add(skirt);
+    const hem = part(new THREE.TorusGeometry(0.212, 0.012, 6, 24), mat('#' + new THREE.Color(o.bottomColor).offsetHSL(0, 0, 0.12).getHexString()), false);
+    hem.rotation.x = Math.PI / 2;
+    hem.position.y = 0.33;
+    body.add(skirt, hem);
   } else {
-    const hips = mesh(new THREE.CylinderGeometry(0.155, 0.16, 0.2, 16), o.bottomColor);
+    const hips = part(new THREE.CylinderGeometry(0.155, 0.165, 0.2, 18), mat(o.bottomColor));
     hips.position.y = 0.48;
-    body.add(hips);
+    const belt = part(new THREE.CylinderGeometry(0.158, 0.158, 0.035, 18), mat('#3a2a1e'), false);
+    belt.position.y = 0.575;
+    const buckle = part(new THREE.BoxGeometry(0.045, 0.035, 0.01), mat('#e8b630'), false);
+    buckle.position.set(0, 0.575, 0.158);
+    body.add(hips, belt, buckle);
   }
 
   // Overkrop
-  const torso = mesh(new THREE.CapsuleGeometry(0.155, 0.2, 6, 16), o.top);
+  const torso = part(new THREE.CapsuleGeometry(0.155, 0.2, 6, 18), mat(o.top));
   torso.position.y = 0.72;
   body.add(torso);
-
+  const collar = part(new THREE.TorusGeometry(0.075, 0.022, 6, 16), mat(o.top), false);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 0.9;
+  body.add(collar);
   if (o.vest) {
-    const vest = mesh(new THREE.CapsuleGeometry(0.163, 0.16, 6, 16), o.vest);
+    const vest = part(new THREE.CapsuleGeometry(0.163, 0.16, 6, 18), mat(o.vest));
     vest.position.y = 0.7;
     body.add(vest);
-    const shirt = mesh(new THREE.BoxGeometry(0.09, 0.2, 0.04), o.top);
-    shirt.position.set(0, 0.8, 0.15);
+    const shirt = part(new THREE.BoxGeometry(0.085, 0.2, 0.04), mat(o.top), false);
+    shirt.position.set(0, 0.8, 0.152);
     body.add(shirt);
+    for (let i = 0; i < 3; i++) {
+      const btn = part(new THREE.SphereGeometry(0.012, 6, 6), mat('#e8b630'), false);
+      btn.position.set(0.055, 0.66 + i * 0.06, 0.16);
+      body.add(btn);
+    }
+    const tieKnot = part(new THREE.SphereGeometry(0.02, 8, 6), mat(o.vest), false);
+    tieKnot.position.set(0, 0.885, 0.135);
+    body.add(tieKnot);
   }
   if (o.apron) {
-    const apron = mesh(new THREE.BoxGeometry(0.24, 0.36, 0.03), o.apron);
+    const apron = part(new THREE.BoxGeometry(0.24, 0.36, 0.03), mat(o.apron));
     apron.position.set(0, 0.58, 0.165);
-    body.add(apron);
+    const pocket = part(new THREE.BoxGeometry(0.12, 0.07, 0.01), mat('#dfe7ee'), false);
+    pocket.position.set(0, 0.52, 0.182);
+    body.add(apron, pocket);
   }
 
-  // Arme (pivot ved skulderen)
+  // Arme
   const arms = [];
   for (const sx of [-0.2, 0.2]) {
     const pivot = new THREE.Group();
     pivot.position.set(sx, 0.86, 0);
-    const arm = mesh(new THREE.CapsuleGeometry(0.045, 0.2, 4, 8), o.vest && false ? o.vest : o.top);
-    arm.position.y = -0.14;
-    const hand = mesh(new THREE.SphereGeometry(0.05, 10, 8), o.skin);
+    const sleeve = part(new THREE.CapsuleGeometry(0.05, 0.1, 4, 10), mat(o.top));
+    sleeve.position.y = -0.07;
+    const arm = part(new THREE.CapsuleGeometry(0.038, 0.12, 4, 10), skin);
+    arm.position.y = -0.19;
+    const hand = part(new THREE.SphereGeometry(0.048, 10, 8), skin);
     hand.position.y = -0.29;
-    pivot.add(arm, hand);
+    pivot.add(sleeve, arm, hand);
     pivot.rotation.z = sx > 0 ? 0.12 : -0.12;
     body.add(pivot);
     arms.push(pivot);
   }
 
-  // Hoved
-  const head = mesh(new THREE.SphereGeometry(0.2, 20, 16), o.skin);
+  // Hals og hoved
+  const neck = part(new THREE.CylinderGeometry(0.05, 0.055, 0.08, 10), skin);
+  neck.position.y = 0.92;
+  body.add(neck);
+  const head = new THREE.Group();
   head.position.y = 1.1;
   body.add(head);
-  for (const sx of [-0.07, 0.07]) {
-    const eye = mesh(new THREE.SphereGeometry(0.025, 8, 6), '#2a2a2a', false);
-    eye.position.set(sx, 1.11, 0.185);
-    body.add(eye);
+  const skull = part(new THREE.SphereGeometry(0.2, 24, 18), skin);
+  skull.scale.set(1, 1.02, 0.98);
+  head.add(skull);
+  for (const sx of [-1, 1]) {
+    const ear = part(new THREE.SphereGeometry(0.045, 10, 8), skin);
+    ear.scale.set(0.45, 0.8, 0.6);
+    ear.position.set(sx * 0.196, -0.01, 0.0);
+    head.add(ear);
+    // Øjne: mørke ovaler med glimt
+    const eye = part(new THREE.SphereGeometry(0.03, 12, 10), mat('#2b1d14'), false);
+    eye.scale.set(0.78, 1.12, 0.5);
+    eye.position.set(sx * 0.07, 0.01, 0.178);
+    const glint = part(new THREE.SphereGeometry(0.009, 6, 6), basic('#ffffff'), false);
+    glint.position.set(sx * 0.07 + 0.01, 0.025, 0.193);
+    // Øjenbryn
+    const brow = part(new THREE.CapsuleGeometry(0.008, 0.045, 3, 6), mat(o.hair), false);
+    brow.rotation.z = Math.PI / 2 + sx * 0.15;
+    brow.position.set(sx * 0.07, 0.072, 0.18);
+    // Rosa kinder
+    const blush = new THREE.Mesh(new THREE.CircleGeometry(0.03, 14), new THREE.MeshBasicMaterial({ color: '#ff8f8f', transparent: true, opacity: 0.4, depthWrite: false }));
+    blush.position.set(sx * 0.115, -0.04, 0.165);
+    blush.rotation.y = sx * 0.6;
+    head.add(eye, glint, brow, blush);
   }
-
-  // Hår
-  const cap = mesh(new THREE.SphereGeometry(0.215, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), o.hair);
-  cap.position.set(0, 1.12, -0.015);
-  cap.rotation.x = -0.25;
-  body.add(cap);
-  const back = mesh(new THREE.SphereGeometry(0.205, 16, 12), o.hair);
-  back.position.set(0, 1.08, -0.05);
-  back.scale.set(1, 0.95, 0.9);
-  body.add(back);
-
-  if (o.hairStyle === 'pony') {
-    const tie = mesh(new THREE.SphereGeometry(0.075, 12, 10), o.hair);
-    tie.position.set(0, 1.24, -0.19);
-    const tail = mesh(new THREE.CapsuleGeometry(0.06, 0.16, 4, 10), o.hair);
-    tail.position.set(0, 1.12, -0.26);
-    tail.rotation.x = 0.35;
-    body.add(tie, tail);
-  } else if (o.hairStyle === 'bun') {
-    const bun = mesh(new THREE.SphereGeometry(0.1, 14, 10), o.hair);
-    bun.position.set(0, 1.3, -0.08);
-    body.add(bun);
-  } else if (o.hairStyle === 'long') {
-    const long = mesh(new THREE.CapsuleGeometry(0.17, 0.22, 4, 12), o.hair);
-    long.position.set(0, 0.95, -0.1);
-    long.scale.set(1, 1, 0.55);
-    body.add(long);
+  const nose = part(new THREE.SphereGeometry(0.02, 8, 6), skinDark, false);
+  nose.position.set(0, -0.025, 0.198);
+  const smile = part(new THREE.TorusGeometry(0.032, 0.007, 6, 14, Math.PI), mat('#a2433d'), false);
+  smile.rotation.z = Math.PI;
+  smile.position.set(0, -0.07, 0.183);
+  head.add(nose, smile);
+  if (o.glasses) {
+    for (const sx of [-1, 1]) {
+      const lens = part(new THREE.TorusGeometry(0.038, 0.007, 6, 16), mat('#2a2a2a'), false);
+      lens.position.set(sx * 0.07, 0.01, 0.2);
+      head.add(lens);
+    }
+    const bridge = part(new THREE.BoxGeometry(0.05, 0.008, 0.008), mat('#2a2a2a'), false);
+    bridge.position.set(0, 0.015, 0.205);
+    head.add(bridge);
   }
+  const hair = buildHair(head, o.hairStyle, o.hair);
 
-  root.userData = { body, legs, arms, phase: Math.random() * 10 };
+  root.userData = { body, legs, arms, head, hair, phase: Math.random() * 10 };
   return root;
 }
 
-// Gå-animation: speed 0..1
 export function animatePerson(p, dt, moving) {
   const u = p.userData;
   if (moving) u.phase += dt * 11;
@@ -147,88 +311,16 @@ export function animatePerson(p, dt, moving) {
   u.arms[0].rotation.x = -s * 0.5;
   u.arms[1].rotation.x = s * 0.5;
   u.body.position.y = moving ? Math.abs(Math.cos(u.phase)) * 0.03 : 0;
-}
-
-// ---------------------------------------------------------------- Katte
-// opts: fur, mask, ears, paws, tail, eyes, fluffy, slim
-export function makeCat(o) {
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-  const s = o.fluffy ? 1.15 : 1;
-  const slim = o.slim ? 0.82 : 1;
-
-  const torso = mesh(new THREE.SphereGeometry(0.2, 16, 12), o.fur);
-  torso.scale.set(0.95 * s * slim, 0.85 * s, 1.55 * s);
-  torso.position.y = 0.24;
-  body.add(torso);
-
-  if (o.fluffy) {
-    const chest = mesh(new THREE.SphereGeometry(0.16, 14, 10), o.chest || o.fur);
-    chest.position.set(0, 0.28, 0.2);
-    body.add(chest);
+  // Hestehalen svinger
+  if (u.hair && u.hair.pony.length) {
+    u.idle = (u.idle || 0) + dt;
+    const sway = moving ? Math.sin(u.phase) * 0.35 : Math.sin(u.idle * 1.8) * 0.06;
+    const bounce = moving ? Math.abs(Math.cos(u.phase)) * 0.25 : 0;
+    u.hair.pony.forEach((seg, i) => {
+      seg.rotation.z = sway * (0.4 + i * 0.25);
+      seg.rotation.x = (i === 0 ? 1.1 + bounce : -0.2 - bounce * 0.3);
+    });
   }
-
-  const head = mesh(new THREE.SphereGeometry(0.15, 16, 12), o.fur);
-  head.position.set(0, 0.42, 0.3);
-  head.scale.set(1.08 * (o.fluffy ? 1.08 : 1), 0.95, 0.95);
-  body.add(head);
-
-  if (o.mask) {
-    const mask = mesh(new THREE.SphereGeometry(0.1, 14, 10), o.mask);
-    mask.position.set(0, 0.4, 0.385);
-    mask.scale.set(1.05, 0.9, 0.55);
-    body.add(mask);
-  }
-
-  for (const sx of [-0.075, 0.075]) {
-    const ear = mesh(new THREE.ConeGeometry(0.055, 0.12, 8), o.ears || o.fur);
-    ear.position.set(sx, 0.56, 0.28);
-    ear.rotation.z = sx > 0 ? -0.25 : 0.25;
-    body.add(ear);
-    const eye = mesh(new THREE.SphereGeometry(0.026, 10, 8), o.eyes, false);
-    eye.position.set(sx * 0.75, 0.45, 0.43);
-    body.add(eye);
-    const pupil = mesh(new THREE.SphereGeometry(0.012, 6, 6), '#111111', false);
-    pupil.position.set(sx * 0.75, 0.45, 0.452);
-    body.add(pupil);
-  }
-  const nose = mesh(new THREE.SphereGeometry(0.016, 6, 6), '#c98a8a', false);
-  nose.position.set(0, 0.405, 0.445);
-  body.add(nose);
-
-  const legs = [];
-  for (const [lx, lz] of [[-0.09, 0.17], [0.09, 0.17], [-0.09, -0.17], [0.09, -0.17]]) {
-    const pivot = new THREE.Group();
-    pivot.position.set(lx * slim, 0.2, lz * s);
-    const leg = mesh(new THREE.CylinderGeometry(0.035 * s, 0.035 * s, 0.2, 8), o.paws || o.fur);
-    leg.position.y = -0.1;
-    pivot.add(leg);
-    body.add(pivot);
-    legs.push(pivot);
-  }
-
-  const tailPivot = new THREE.Group();
-  tailPivot.position.set(0, 0.28, -0.3 * s);
-  const tail = mesh(new THREE.CapsuleGeometry(o.fluffy ? 0.05 : 0.032, 0.3, 4, 8), o.tail || o.fur);
-  tail.position.set(0, 0.15, -0.08);
-  tail.rotation.x = -0.5;
-  tailPivot.add(tail);
-  body.add(tailPivot);
-
-  root.userData = { body, legs, tailPivot, phase: Math.random() * 10 };
-  return root;
-}
-
-export function animateCat(c, dt, moving, t) {
-  const u = c.userData;
-  if (moving) u.phase += dt * 12;
-  const s = moving ? Math.sin(u.phase) : 0;
-  u.legs[0].rotation.x = s * 0.6;
-  u.legs[3].rotation.x = s * 0.6;
-  u.legs[1].rotation.x = -s * 0.6;
-  u.legs[2].rotation.x = -s * 0.6;
-  u.tailPivot.rotation.z = Math.sin(t * 2 + u.phase) * 0.35;
 }
 
 // ---------------------------------------------------------------- Møbler
@@ -364,65 +456,64 @@ export function makeArrow() {
 }
 
 // ---------------------------------------------------------------- Pengeskab
-// setCash(0..1) viser hvor fyldt skabet er (bundter indeni og ovenpå).
+// Lukket pengeskab med vault-hjul i guld. userData.wheel kan drejes.
 export function makeSafe() {
   const g = new THREE.Group();
-  const W = 0.8, H = 0.95, D = 0.7, t = 0.07;
-  const steel = '#4a5568', inside = '#262b35';
-  const panel = (w, h, d, x, y, z, c = steel) => {
-    const m = rbox(w, h, d, c, 0.025);
-    m.position.set(x, y, z);
-    g.add(m);
-    return m;
-  };
-  panel(W, H, t, 0, H / 2, -D / 2 + t / 2);            // bagside
-  panel(t, H, D, -W / 2 + t / 2, H / 2, 0);            // venstre
-  panel(t, H, D, W / 2 - t / 2, H / 2, 0);             // højre
-  panel(W, t, D, 0, H - t / 2, 0);                     // top
-  panel(W, t, D, 0, t / 2, 0);                         // bund
-  panel(W - 2 * t, 0.03, D - t, 0, H / 2, 0.01, '#3a414e'); // hylde
-  const back = panel(W - 2 * t, H - 2 * t, 0.01, 0, H / 2, -D / 2 + t + 0.01, inside);
-  back.castShadow = false;
+  const W = 0.82, H = 0.98, D = 0.72;
+  const steel = '#3f4756', gold = mat('#e2b13c'), goldDark = mat('#b8862a');
+  const body = rbox(W, H, D, steel, 0.06);
+  body.position.y = H / 2 + 0.04;
+  g.add(body);
   // Fødder
-  for (const sx of [-1, 1]) panel(0.12, 0.05, 0.12, sx * (W / 2 - 0.1), -0.02, 0.2, '#2a2f3a');
-
-  // Åben dør med drejeknap og håndtag
-  const hinge = new THREE.Group();
-  hinge.position.set(-W / 2, 0, D / 2);
-  hinge.rotation.y = -2.6;
-  const door = rbox(W, H, 0.08, steel, 0.03);
-  door.position.set(W / 2, H / 2, 0.04);
-  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 20), mat('#d9b44a'));
-  dial.rotation.x = Math.PI / 2;
-  dial.position.set(W / 2, H / 2 + 0.1, 0.1);
-  const handle = rbox(0.05, 0.22, 0.05, '#d9b44a', 0.02);
-  handle.position.set(W / 2 + 0.2, H / 2 - 0.12, 0.1);
-  hinge.add(door, dial, handle);
-  g.add(hinge);
-
-  // Pengebundter
-  const slots = [];
-  for (const shelfY of [t + 0.05, H / 2 + 0.06]) {
-    for (let col = 0; col < 2; col++) {
-      for (let layer = 0; layer < 3; layer++) {
-        slots.push([-0.15 + col * 0.31, shelfY + layer * 0.075, 0.03]);
-      }
-    }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const f = rbox(0.1, 0.06, 0.1, '#23272f', 0.02);
+    f.position.set(sx * (W / 2 - 0.09), 0.03, sz * (D / 2 - 0.09));
+    g.add(f);
   }
-  for (let i = 0; i < 6; i++) slots.push([-0.17 + (i % 2) * 0.34, H + 0.05 + Math.floor(i / 2) * 0.09, 0]);
-  const bundles = slots.map(([x, y, z], i) => {
-    const b = rbox(0.28, 0.07, 0.2, i % 2 ? '#3ccf4e' : '#35bd46', 0.02);
-    const band = rbox(0.06, 0.075, 0.205, '#f2e6b8', 0.01);
-    b.add(band);
-    b.position.set(x, y, z);
-    b.visible = false;
-    g.add(b);
-    return b;
-  });
+  // Dør på fronten (lidt hævet) med kant
+  const doorFrame = rbox(W - 0.1, H - 0.12, 0.04, '#2f3542', 0.03);
+  doorFrame.position.set(0, H / 2 + 0.04, D / 2 + 0.005);
+  const door = rbox(W - 0.16, H - 0.18, 0.05, '#4d5668', 0.04);
+  door.position.set(0, H / 2 + 0.04, D / 2 + 0.025);
+  g.add(doorFrame, door);
+  // Hængsler
+  for (const y of [0.25, 0.8]) {
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 12), goldDark);
+    hinge.position.set(-W / 2 + 0.06, y, D / 2 + 0.04);
+    g.add(hinge);
+  }
+  // Vault-hjul
+  const wheel = new THREE.Group();
+  wheel.position.set(0.02, H / 2 + 0.1, D / 2 + 0.07);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.022, 10, 28), gold);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 18), gold);
+  hub.rotation.x = Math.PI / 2;
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), goldDark);
+  cap.position.z = 0.03;
+  wheel.add(ring, hub, cap);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.2, 8), gold);
+    spoke.rotation.z = a;
+    spoke.position.set(-Math.sin(a) * 0.1, Math.cos(a) * 0.1, 0);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 8), gold);
+    knob.position.set(-Math.sin(a) * 0.2, Math.cos(a) * 0.2, 0);
+    wheel.add(spoke, knob);
+  }
+  wheel.children.forEach((c) => { c.castShadow = true; });
+  g.add(wheel);
+  // Kodelås og håndtag
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 20), mat('#cfd4dc'));
+  dial.rotation.x = Math.PI / 2;
+  dial.position.set(0.02, H / 2 + 0.36, D / 2 + 0.06);
+  const handle = rbox(0.05, 0.2, 0.05, '#e2b13c', 0.02);
+  handle.position.set(W / 2 - 0.13, H / 2 - 0.15, D / 2 + 0.07);
+  const plate = rbox(0.3, 0.07, 0.01, '#e2b13c', 0.01);
+  plate.position.set(0.02, 0.2, D / 2 + 0.055);
+  g.add(dial, handle, plate);
+
+  g.userData.wheel = wheel;
   g.userData.cash = 0;
-  g.userData.setCash = (f) => {
-    const n = Math.round(Math.max(0, Math.min(1, f)) * bundles.length);
-    bundles.forEach((b, i) => { b.visible = i < n || (f > 0 && i === 0); });
-  };
+  g.userData.setCash = () => {};
   return g;
 }

@@ -627,21 +627,46 @@ function joyEnd() {
   input.active = false; input.id = null; input.x = 0; input.z = 0;
   joyEl.style.display = 'none';
 }
+// Zoom med to fingre (knib) – og musehjul på computer
+let zoom = Number(localStorage.getItem('hotel-moltenow-zoom')) || 1;
+const ZOOM_MIN = 0.5, ZOOM_MAX = 1.8;
+const pinch = { active: false, d0: 0, z0: 1 };
+const touchDist = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+function setZoom(z) {
+  zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+  try { localStorage.setItem('hotel-moltenow-zoom', String(zoom)); } catch (e) {}
+}
+window.addEventListener('wheel', (e) => { setZoom(zoom * (1 + e.deltaY * 0.001)); e.preventDefault(); }, { passive: false });
+
 window.addEventListener('touchstart', (e) => {
   if (e.target.closest && e.target.closest('.ui')) return;
-  if (input.active) return;
+  if (e.touches.length >= 2) {
+    joyEnd();
+    pinch.active = true;
+    pinch.d0 = touchDist(e);
+    pinch.z0 = zoom;
+    e.preventDefault();
+    return;
+  }
+  if (pinch.active || input.active) return;
   const t = e.changedTouches[0];
   joyStart(t.identifier, t.clientX, t.clientY);
   e.preventDefault();
 }, { passive: false });
 window.addEventListener('touchmove', (e) => {
+  if (pinch.active) {
+    if (e.touches.length >= 2) setZoom(pinch.z0 * (pinch.d0 / Math.max(10, touchDist(e))));
+    e.preventDefault();
+    return;
+  }
   for (const t of e.changedTouches) if (t.identifier === input.id) joyMove(t.clientX, t.clientY);
   e.preventDefault();
 }, { passive: false });
 window.addEventListener('touchend', (e) => {
+  if (pinch.active) { if (e.touches.length === 0) pinch.active = false; return; }
   for (const t of e.changedTouches) if (t.identifier === input.id) joyEnd();
 });
-window.addEventListener('touchcancel', joyEnd);
+window.addEventListener('touchcancel', () => { joyEnd(); pinch.active = false; });
 window.addEventListener('mousedown', (e) => { if (!e.target.closest('.ui')) joyStart('mouse', e.clientX, e.clientY); });
 window.addEventListener('mousemove', (e) => { if (input.id === 'mouse') joyMove(e.clientX, e.clientY); });
 window.addEventListener('mouseup', () => { if (input.id === 'mouse') joyEnd(); });
@@ -694,13 +719,14 @@ const SKINS = ['#f7d4b8', '#eab48f', '#c98b62', '#8d5a3b', '#f3c6a5'];
 const HAIRS = ['#2b1d14', '#5a3825', '#e0c070', '#9a4f2a', '#1a1a1a', '#b8b8b8'];
 const TOPS = ['#5b7bd5', '#57b4e0', '#e2c94c', '#8e6ad0', '#5ac48a', '#e07a9d', '#e46b46'];
 const BOTTOMS = ['#3a3f55', '#2e5e9e', '#6b4e3d', '#2a2a2a', '#7a7a8a'];
-const STYLES = ['short', 'bun', 'long', 'pony', 'short'];
+const STYLES = ['short', 'spiky', 'bun', 'long', 'bob', 'curly', 'pony'];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 function randomGuestLook() {
   const skirt = Math.random() < 0.4;
   return {
     skin: pick(SKINS), hair: pick(HAIRS), hairStyle: pick(STYLES), top: pick(TOPS),
     bottom: skirt ? 'skirt' : 'pants', bottomColor: pick(BOTTOMS),
+    glasses: Math.random() < 0.15, shoes: pick(['#2a2a2a', '#ffffff', '#8b5a2b', '#c0392b']),
   };
 }
 
@@ -1011,6 +1037,7 @@ scene.add(safe);
 const pileBadge = makeBadge('💵', '#2fb67c');
 pileBadge.classList.add('bounce');
 let safeShrink = 0;
+safe.rotation.y = 0;
 function refreshPile() {
   safe.userData.cash = Math.min(1, state.pile / 150);
   safe.userData.setCash(safe.userData.cash);
@@ -1019,7 +1046,7 @@ function collectPile() {
   const amount = state.pile;
   if (amount <= 0) return;
   state.pile = 0;
-  safeShrink = 0.45;
+  safeShrink = 0.6;
   sound.coins();
   const s = toScreen(PILE.x, 0.8, PILE.z);
   const f = document.createElement('div');
@@ -1556,7 +1583,12 @@ const camTarget = new THREE.Vector3();
 function updateCamera(dt, snap = false) {
   const p = player.mesh.position;
   camTarget.lerp(p, snap ? 1 : Math.min(1, dt * 5));
-  camera.position.copy(camTarget).add(CAM_OFFSET);
+  camera.position.copy(camTarget).addScaledVector(CAM_OFFSET, zoom);
+  const sh = 14 * Math.max(1, zoom);
+  if (sun.shadow.camera.right !== sh) {
+    Object.assign(sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh });
+    sun.shadow.camera.updateProjectionMatrix();
+  }
   camera.lookAt(camTarget.x, 0, camTarget.z - 1.2);
   sun.position.set(camTarget.x + 6, 14, camTarget.z + 6);
   sun.target.position.set(camTarget.x, 0, camTarget.z);
@@ -1610,9 +1642,9 @@ function frame() {
   for (const a of facilityAnims) a(t);
   if (dirtDirty) { dirtDirty = false; updateRoomDirt(); }
   if (safeShrink > 0) {
+    // Vault-hjulet drejer når pengene hentes
     safeShrink -= dt;
-    safe.userData.setCash(Math.max(0, safeShrink / 0.45) * safe.userData.cash);
-    if (safeShrink <= 0) refreshPile();
+    safe.userData.wheel.rotation.z -= dt * 14;
   }
   updateAnimalMenu();
 
