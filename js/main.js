@@ -348,9 +348,19 @@ function buildSlot(i, slot, info) {
     const sign = rbox(0.04, 0.22, 0.4, '#e3463c', 0.02);
     sign.position.set(-side * 0.08, 0.2, 0);
     door.add(sign);
+    // Kattelem nederst i døren (hængslet foroven, svinger når en kat går igennem)
+    const flapFrame = rbox(0.15, 0.27, 0.31, '#6b4423', 0.02);
+    flapFrame.position.set(0, -0.48 + 0.15, 0);
+    door.add(flapFrame);
+    const flap = new THREE.Group();
+    flap.position.set(0, -0.48 + 0.27, 0);
+    const flapPanel = rbox(0.165, 0.22, 0.25, '#e9c48f', 0.02);
+    flapPanel.position.y = -0.115;
+    flap.add(flapPanel);
+    door.add(flap);
     door.visible = false;
     world.add(door);
-    doorRects.push({ i, mesh: door, rect: { x0: Math.min(wx - 0.6, wx + 0.6), x1: Math.max(wx - 0.6, wx + 0.6), z0: doorZ - 0.5, z1: doorZ + 0.5 } });
+    doorRects.push({ i, mesh: door, flap, cx: wx, cz: doorZ, rect: { x0: Math.min(wx - 0.6, wx + 0.6), x1: Math.max(wx - 0.6, wx + 0.6), z0: doorZ - 0.5, z1: doorZ + 0.5 } });
     const bed = makeBed(['#f7b8c8', '#b9d7f7', '#c9efb5', '#f7e1a8'][i % 4]);
     bed.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
     bed.position.set(cx + side * 1.15, 0, cz - 0.6);
@@ -1589,7 +1599,7 @@ function findCleaningJob() {
 function randomCatSpot() {
   const opts = [V(-4.5 + Math.random() * 1.5, 8.8 + Math.random() * 1.6), V(3 + Math.random() * 2.5, 8.5 + Math.random() * 2), V((Math.random() - 0.5) * 1.6, 3.5 - Math.random() * 3)];
   state.slots.forEach((s, i) => {
-    if (s.type !== 'room' || !isOccupied(i)) {
+    {
       const info = slotInfo(i);
       opts.push(V(info.cx - info.side * 0.6, info.cz + 0.9 + Math.random() * 0.8));
     }
@@ -1743,7 +1753,7 @@ function updateBadges() {
       }
       const occ = isOccupied(i);
       const door = doorRects.find((d) => d.i === i);
-      if (door) door.mesh.visible = occ;
+      if (door) door.mesh.visible = occ || !!window.__forceDoors;
       if (occ) { rt.sleep.style.display = ''; placeEl(rt.sleep, info.side * (CORR + 0.1), 1.5, info.cz + 1.4); }
       else rt.sleep.style.display = 'none';
     } else if (rt.angry) {
@@ -1800,6 +1810,22 @@ menuList.addEventListener('click', (e) => {
   menuKey = '';
   afterPurchase();
 });
+
+// ================================================================ Kattelemme
+function updateCatFlaps(dt) {
+  for (const d of doorRects) {
+    let target = 0;
+    if (d.mesh.visible) {
+      for (const c of cats) {
+        const p = c.mesh.position;
+        if (Math.abs(p.x - d.cx) < 0.45 && Math.abs(p.z - d.cz) < 0.35) {
+          target = (p.x > d.cx ? -1 : 1) * 1.15;   // lemmen skubbes væk fra katten
+        }
+      }
+    }
+    d.flap.rotation.z += (target - d.flap.rotation.z) * Math.min(1, dt * (target ? 10 : 4));
+  }
+}
 
 // ================================================================ Kamera
 const camTarget = new THREE.Vector3();
@@ -1863,6 +1889,7 @@ function frame() {
   updateOfferMeshes(dt);
   updateBadges();
   for (const a of facilityAnims) a(t);
+  updateCatFlaps(dt);
   if (dirtDirty) { dirtDirty = false; updateRoomDirt(); }
   if (safeShrink > 0) {
     // Vault-hjulet drejer når pengene hentes
@@ -1917,4 +1944,4 @@ document.getElementById('bk-load').addEventListener('click', () => {
 });
 
 // Til test i browseren
-window.__game = { spawnGuest, cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
+window.__game = { get doorRects() { return doorRects; }, spawnGuest, cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
