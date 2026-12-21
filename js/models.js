@@ -723,3 +723,115 @@ export function makeCleaningCart() {
   g.userData.wheels = wheels;
   return g;
 }
+
+// ---------------------------------------------------------------- Hotelskilt ved indgangen
+function signTexture(text) {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 240;
+  const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, 240);
+  bg.addColorStop(0, '#8e2333'); bg.addColorStop(1, '#5e1422');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 1024, 240);
+  // Guldkant
+  g.strokeStyle = '#f2c94c'; g.lineWidth = 12; g.strokeRect(14, 14, 996, 212);
+  g.strokeStyle = '#b8862a'; g.lineWidth = 3; g.strokeRect(32, 32, 960, 176);
+  // Tekst med guld-gradient
+  const gold = g.createLinearGradient(0, 60, 0, 180);
+  gold.addColorStop(0, '#fff1a8'); gold.addColorStop(0.5, '#f2c94c'); gold.addColorStop(1, '#c48a1e');
+  g.font = 'italic 900 112px Georgia, "Times New Roman", serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 8; g.shadowOffsetY = 5;
+  g.fillStyle = gold;
+  g.fillText(text, 512, 126);
+  g.shadowColor = 'transparent';
+  // Stjerner i siderne
+  g.fillStyle = '#f2c94c';
+  g.font = '64px Georgia, serif';
+  g.fillText('★', 82, 124);
+  g.fillText('★', 942, 124);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function makeFlower(color) {
+  const g = new THREE.Group();
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 5), mat('#3f9b3a'));
+  stem.position.y = 0.11;
+  g.add(stem);
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    const petal = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), mat(color));
+    petal.scale.set(1, 0.5, 1);
+    petal.position.set(Math.cos(a) * 0.035, 0.23, Math.sin(a) * 0.035);
+    g.add(petal);
+  }
+  const center = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 5), mat('#f7d64a'));
+  center.position.y = 0.24;
+  g.add(center);
+  return g;
+}
+
+export function makeFlowerBed(w, d) {
+  const g = new THREE.Group();
+  const border = rbox(w, 0.16, d, '#c9b8a0', 0.05);
+  border.position.y = 0.08;
+  const soil = rbox(w - 0.12, 0.1, d - 0.12, '#6b4a2e', 0.03);
+  soil.position.y = 0.13;
+  g.add(border, soil);
+  const colors = ['#f27fa5', '#e2463c', '#f2c94c', '#ffffff', '#b07fe0', '#ff9a3c'];
+  const nx = Math.max(2, Math.round(w / 0.22)), nz = Math.max(1, Math.round(d / 0.22));
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < nz; j++) {
+      const f = makeFlower(colors[(i * 3 + j * 2) % colors.length]);
+      f.position.set(-w / 2 + 0.14 + (i / Math.max(1, nx - 1)) * (w - 0.28) + (Math.random() - 0.5) * 0.05, 0.16,
+        -d / 2 + 0.14 + (j / Math.max(1, nz - 1)) * (d - 0.28) + (Math.random() - 0.5) * 0.05);
+      f.rotation.y = Math.random() * 6;
+      f.scale.setScalar(0.8 + Math.random() * 0.4);
+      g.add(f);
+    }
+  }
+  // Et par små buske
+  for (const sx of [-1, 1]) {
+    const bush = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), mat('#3f9b3a'));
+    bush.position.set(sx * (w / 2 - 0.2), 0.28, 0);
+    bush.castShadow = true;
+    g.add(bush);
+  }
+  return g;
+}
+
+// Portal over indgangen: to søjler, skilt med navnet, lamper og blomsterbede
+export function makeHotelSign(text = 'Hotel Moltenow') {
+  const g = new THREE.Group();
+  const span = 3.4;
+  for (const sx of [-1, 1]) {
+    const base = rbox(0.42, 0.3, 0.42, '#d9cbb5', 0.04);
+    base.position.set(sx * span / 2, 0.15, 0);
+    const pillar = rbox(0.28, 2.1, 0.28, '#f3e6d0', 0.05);
+    pillar.position.set(sx * span / 2, 1.2, 0);
+    const cap = rbox(0.38, 0.12, 0.38, '#e2b13c', 0.03);
+    cap.position.set(sx * span / 2, 2.31, 0);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), new THREE.MeshLambertMaterial({ color: '#fff3c4', emissive: '#ffcf5a', emissiveIntensity: 0.9 }));
+    lamp.position.set(sx * span / 2, 2.48, 0);
+    g.add(base, pillar, cap, lamp);
+    const bed = makeFlowerBed(1.0, 0.7);
+    bed.position.set(sx * (span / 2 + 0.25), 0, 0.55);
+    g.add(bed);
+  }
+  // Skiltet vippes lidt bagover, så det kan læses oppefra
+  const signG = new THREE.Group();
+  signG.position.set(0, 1.85, 0);
+  signG.rotation.x = -0.55;
+  const board = rbox(span + 0.3, 0.86, 0.12, '#5e1422', 0.05);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(span + 0.15, 0.76), new THREE.MeshBasicMaterial({ map: signTexture(text) }));
+  face.position.z = 0.065;
+  const crown = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.22, 5), mat('#e2b13c'));
+  crown.position.set(0, 0.54, 0);
+  signG.add(board, face, crown);
+  g.add(signG);
+  g.traverse((o) => { if (o.isMesh && o !== face) o.castShadow = true; });
+  return g;
+}

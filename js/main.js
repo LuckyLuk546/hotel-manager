@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   mat, rbox, makePerson, animatePerson, makeSafe, makeBed, makePlant,
   makeBucket, makeToilet, makeTreadmill, makeDumbbellRack, makeMoneyStack, makeArrow,
-  makeWardrobe, makeMirror, makeTvSet, makeChair, makeSmallTable, makeRug, makeCleaningCart,
+  makeWardrobe, makeMirror, makeTvSet, makeChair, makeSmallTable, makeRug, makeCleaningCart, makeHotelSign, makeFlowerBed,
 } from './models.js';
 import { sound } from './sound.js';
 import { Cat } from './cats.js';
@@ -262,6 +262,15 @@ function buildWorld() {
   floor(-1.0, 1.0, LOBBY.z0, LOBBY.z1, COLORS.carpetEdge, 0.005);
   floor(-0.85, 0.85, LOBBY.z0, LOBBY.z1, COLORS.carpet, 0.01);
   floor(-1.0, 1.0, LOBBY.z1, 16, '#d9c3a0', -0.005); // gangsti ude på græsset
+  // Indgangsportal med hotellets navn og blomster
+  const sign = makeHotelSign('Hotel Moltenow');
+  sign.position.set(0, 0, 12.6);
+  world.add(sign);
+  for (const sx of [-1, 1]) {
+    const bed = makeFlowerBed(2.4, 0.6);
+    bed.position.set(sx * 3.2, 0, 11.55);
+    world.add(bed);
+  }
   wall(LOBBY.x0, LOBBY.z0, LOBBY.x0, LOBBY.z1);
   wall(LOBBY.x1, LOBBY.z0, LOBBY.x1, LOBBY.z1);
   wall(LOBBY.x0, LOBBY.z1, -1.5, LOBBY.z1);
