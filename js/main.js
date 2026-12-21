@@ -2286,7 +2286,22 @@ speedBtn.addEventListener('click', () => {
   speedBtn.classList.toggle('on', gameSpeed === 2);
   toast(gameSpeed === 2 ? '⏩ Dobbelt hastighed' : '▶️ Normal hastighed', 1.2);
 });
+// Spil-løkken: går noget galt, vises fejlkode-boksen, og spillet kører videre
+let frameErrors = 0;
 function frame() {
+  try {
+    frameInner();
+  } catch (e) {
+    frameErrors++;
+    if (frameErrors === 1 && window.__hmReportError) {
+      window.__hmReportError({ message: `${e.name}: ${e.message}`, stack: e.stack, file: (e.stack || '').match(/\/(js|lib)\/[\w.]+/)?.[0] });
+    }
+    try { renderer.render(scene, camera); } catch (e2) {}
+    window.__gameStarted = true;
+  }
+  requestAnimationFrame(frame);
+}
+function frameInner() {
   const dt = Math.min(0.05, clock.getDelta()) * SPEED * gameSpeed;
   const t = clock.elapsedTime;
 
@@ -2330,7 +2345,6 @@ function frame() {
   renderer.render(scene, camera);
   watchPerformance();
   if (!window.__gameStarted) { window.__gameStarted = true; try { sessionStorage.removeItem('hm-boot-retries'); } catch (e) {} }
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 

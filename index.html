@@ -66,45 +66,89 @@
   <div id="joystick"><div id="knob"></div></div>
 
   <div id="boot" style="position:fixed;inset:0;display:none;place-items:center;background:#86cf5a;z-index:50;font:800 18px -apple-system,sans-serif;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3);text-align:center;padding:20px"></div>
+  <script src="js/version.js"></script>
   <script>
-    // Opstarts-vagt: reagerer KUN på fejl fra spillets egne filer (ikke fra fx
-    // Messengers indbyggede browser), og viser fejlen, så den kan rettes.
+    // Fejl-vagt: viser en fejlkode-boks, der kan tages screenshot af.
+    // Reagerer KUN på fejl fra spillets egne filer (ikke fx Messengers indbyggede browser).
     (function () {
-      var shown = false;
+      var shownFatal = false, shownRuntime = false;
       function ours(file, stack) {
         var t = (file || '') + ' ' + (stack || '');
         return t.indexOf(location.host) >= 0 && (t.indexOf('/js/') >= 0 || t.indexOf('/lib/') >= 0);
       }
-      function show(msg, autoRetry) {
-        if (shown || window.__gameStarted) return;
-        shown = true;
+      function code(str) {
+        var h = 0;
+        for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+        return 'HM-' + (h % 65536).toString(16).toUpperCase().padStart(4, '0');
+      }
+      function device() {
+        var ua = navigator.userAgent;
+        var ios = ua.match(/OS (\d+)_(\d+)/);
+        var dev = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : 'Computer';
+        var app = /FBAN|FBAV|Messenger/.test(ua) ? 'Messenger' : /CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'Browser';
+        var standalone = window.navigator.standalone ? ' (hjemmeskærm)' : '';
+        return dev + (ios ? ' iOS ' + ios[1] + '.' + ios[2] : '') + ', ' + app + standalone;
+      }
+      function esc(t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+      function box(info) {
+        var msg = info.message || 'Ukendt fejl';
+        var where = (info.file || '').split('/').pop().split('?')[0] + (info.line ? ':' + info.line + (info.col ? ':' + info.col : '') : '');
+        var stack = (info.stack || '').split('\n').slice(0, 4).map(function (l) { return l.replace(/https?:\/\/[^/]+/g, '').trim(); }).join('\n');
+        return '<div style="margin-top:14px;text-align:left;background:rgba(0,0,0,.55);border-radius:12px;padding:12px 14px;font:600 12px ui-monospace,Menlo,monospace;line-height:1.45;max-width:92vw;word-break:break-word;white-space:pre-wrap;color:#fff;text-shadow:none">'
+          + '<b style="font-size:16px">Fejlkode: ' + code(msg + where) + '</b>\n'
+          + 'Version: ' + esc(window.__HM_VERSION || 'ukendt') + '\n'
+          + 'Fejl: ' + esc(msg) + '\n'
+          + 'Fil: ' + esc(where || 'ukendt') + '\n'
+          + 'Enhed: ' + esc(device())
+          + (stack ? '\n\n' + esc(stack) : '')
+          + '</div><div style="margin-top:8px;font:600 12px -apple-system,sans-serif;opacity:.9">Tag et screenshot og send det til Claude 📸</div>';
+      }
+      var retryBtn = '<button onclick="sessionStorage.removeItem(\'hm-boot-retries\');location.replace(location.pathname+\'?r=\'+Date.now())" style="font:800 16px -apple-system,sans-serif;padding:11px 18px;border:0;border-radius:12px;background:#ffb347;margin:14px 6px 0">Genstart</button>';
+
+      // Under opstart: højst 2 automatiske forsøg, derefter fejlkode-boksen
+      function fatal(info, autoRetry) {
+        if (shownFatal || window.__gameStarted) return;
+        shownFatal = true;
         var n = 0;
         try { n = Number(sessionStorage.getItem('hm-boot-retries') || 0); } catch (e) {}
         var boot = document.getElementById('boot');
         boot.style.display = 'grid';
-        var btn = '<br><br><button onclick="sessionStorage.removeItem(\'hm-boot-retries\');location.replace(location.pathname+\'?r=\'+Date.now())" style="font:800 17px -apple-system,sans-serif;padding:12px 20px;border:0;border-radius:12px;background:#ffb347">Prøv igen</button>';
-        var detail = msg ? '<div style="margin-top:14px;font:600 12px -apple-system,sans-serif;opacity:.85;max-width:90vw;word-break:break-word">' + String(msg).replace(/</g, '&lt;') + '</div>' : '';
         if (autoRetry && n < 2) {
-          boot.innerHTML = '🏨<br>Henter nyeste version…' + detail;
+          boot.innerHTML = '<div>🏨<br>Henter nyeste version…</div>';
           try { sessionStorage.setItem('hm-boot-retries', String(n + 1)); } catch (e) {}
           setTimeout(function () { location.replace(location.pathname + '?r=' + Date.now()); }, 2000);
         } else {
-          boot.innerHTML = '🏨<br>Spillet kunne ikke starte.' + detail + btn;
+          boot.innerHTML = '<div>🏨<br>Spillet kunne ikke starte.' + box(info) + retryBtn + '</div>';
         }
       }
+      // Under spillet: vis boksen én gang, med Fortsæt og Genstart
+      function runtime(info) {
+        if (shownRuntime) return;
+        shownRuntime = true;
+        var d = document.createElement('div');
+        d.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:rgba(40,30,20,.6);z-index:60;font:800 18px -apple-system,sans-serif;color:#fff;text-align:center;padding:20px';
+        d.innerHTML = '<div>⚠️<br>Spillet ramte en fejl.' + box(info)
+          + '<button id="hm-err-close" style="font:800 16px -apple-system,sans-serif;padding:11px 18px;border:0;border-radius:12px;background:#e3dcd3;margin:14px 6px 0">Fortsæt</button>'
+          + retryBtn + '</div>';
+        document.body.appendChild(d);
+        document.getElementById('hm-err-close').onclick = function () { d.remove(); };
+      }
+      window.__hmReportError = function (info) { (window.__gameStarted ? runtime : fatal)(info, false); };
+
       window.addEventListener('error', function (e) {
-        if (window.__gameStarted) return;
         if (!ours(e.filename, e.error && e.error.stack)) return;
-        show(e.message + ' (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')', true);
+        var info = { message: e.message, file: e.filename, line: e.lineno, col: e.colno, stack: e.error && e.error.stack };
+        if (window.__gameStarted) runtime(info); else fatal(info, true);
       });
       window.addEventListener('unhandledrejection', function (e) {
-        if (window.__gameStarted) return;
         var r = e.reason || {};
         if (!ours('', r.stack)) return;
-        show(r.message || String(r), true);
+        var info = { message: r.message || String(r), stack: r.stack };
+        if (window.__gameStarted) runtime(info); else fatal(info, true);
       });
-      // Meget lang ventetid – og ingen automatisk genindlæsning, kun en knap
-      setTimeout(function () { show('Det tager længere tid end normalt at indlæse.', false); }, 40000);
+      setTimeout(function () {
+        if (!window.__gameStarted) fatal({ message: 'Spillet blev ikke færdig med at starte inden for 40 sekunder.' }, false);
+      }, 40000);
     })();
   </script>
   <script type="module" src="js/main.js"></script>
