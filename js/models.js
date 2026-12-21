@@ -589,3 +589,67 @@ export function makeTvSet() {
   g.userData.screen = screenMat;
   return g;
 }
+
+export function makeChair(color = '#5aa9a0') {
+  const g = new THREE.Group();
+  const seat = rbox(0.36, 0.07, 0.36, color, 0.03);
+  seat.position.y = 0.4;
+  const back = rbox(0.36, 0.42, 0.06, color, 0.03);
+  back.position.set(0, 0.62, -0.16);
+  g.add(seat, back);
+  for (const [x, z] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.38, 6), mat('#7a5233'));
+    leg.position.set(x, 0.19, z);
+    leg.castShadow = true;
+    g.add(leg);
+  }
+  return g;
+}
+
+export function makeSmallTable() {
+  const g = new THREE.Group();
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 22), mat('#dca266'));
+  top.position.y = 0.55;
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.53, 10), mat('#7a5233'));
+  leg.position.y = 0.27;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.03, 16), mat('#7a5233'));
+  base.position.y = 0.015;
+  // Vase med blomst og en kop
+  const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.12, 10), mat('#5fb7e6'));
+  vase.position.set(-0.08, 0.64, 0);
+  const flower = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), mat('#f27fa5'));
+  flower.position.set(-0.08, 0.74, 0);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.06, 10), mat('#ffffff'));
+  cup.position.set(0.11, 0.605, 0.05);
+  [top, leg, base, vase, flower, cup].forEach((m) => { m.castShadow = true; });
+  g.add(top, leg, base, vase, flower, cup);
+  return g;
+}
+
+// Tæppe med mønster (canvas-tekstur)
+const rugTextures = new Map();
+export function makeRug(w, d, colors = ['#e9d3a8', '#c65a4a', '#3f6fb5']) {
+  const key = colors.join();
+  if (!rugTextures.has(key)) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 192;
+    const g = c.getContext('2d');
+    g.fillStyle = colors[0]; g.fillRect(0, 0, 256, 192);
+    g.strokeStyle = colors[1]; g.lineWidth = 14; g.strokeRect(14, 14, 228, 164);
+    g.strokeStyle = colors[2]; g.lineWidth = 5; g.strokeRect(30, 30, 196, 132);
+    g.fillStyle = colors[1];
+    g.beginPath(); g.moveTo(128, 56); g.lineTo(170, 96); g.lineTo(128, 136); g.lineTo(86, 96); g.closePath(); g.fill();
+    g.fillStyle = colors[2];
+    g.beginPath(); g.moveTo(128, 76); g.lineTo(150, 96); g.lineTo(128, 116); g.lineTo(106, 96); g.closePath(); g.fill();
+    // Frynser
+    g.strokeStyle = colors[0]; g.lineWidth = 2;
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    rugTextures.set(key, t);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({ map: rugTextures.get(key) }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.012;
+  m.receiveShadow = true;
+  return m;
+}

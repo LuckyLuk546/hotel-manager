@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   mat, rbox, makePerson, animatePerson, makeSafe, makeBed, makePlant,
   makeBucket, makeToilet, makeTreadmill, makeDumbbellRack, makeMoneyStack, makeArrow,
-  makeWardrobe, makeMirror, makeTvSet,
+  makeWardrobe, makeMirror, makeTvSet, makeChair, makeSmallTable, makeRug,
 } from './models.js';
 import { sound } from './sound.js';
 import { Cat } from './cats.js';
@@ -369,9 +369,26 @@ function buildSlot(i, slot, info) {
     bed.position.set(cx + side * 1.15, 0, cz - 0.6);
     world.add(bed);
     blockRects.push({ x0: Math.min(cx + side * 0.2, cx + side * 2.4), x1: Math.max(cx + side * 0.2, cx + side * 2.4), z0: cz - 1.5, z1: cz + 0.3 });
-    const stand = rbox(0.5, 0.5, 0.5, '#f0a030', 0.05);
-    stand.position.set(cx + side * 1.9, 0.25, cz + 1.7);
+    const stand = rbox(0.45, 0.45, 0.45, '#f0a030', 0.05);
+    stand.position.set(cx + side * 1.97, 0.225, cz + 0.55);
     world.add(stand);
+    const lamp = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.16, 12, 1, true), new THREE.MeshLambertMaterial({ color: '#fff2c4', emissive: '#6b5a20', side: THREE.DoubleSide }));
+    lamp.position.set(cx + side * 1.97, 0.62, cz + 0.55);
+    world.add(lamp);
+    // Tæppe, lille bord og to stole
+    const rug = makeRug(2.3, 1.6, [['#e9d3a8', '#c65a4a', '#3f6fb5'], ['#d8e6f0', '#3f6fb5', '#e2b13c'], ['#efe0c8', '#5a9a5a', '#c65a4a']][i % 3]);
+    rug.position.set(cx + side * 0.55, 0.012, cz + 1.2);
+    world.add(rug);
+    const table = makeSmallTable();
+    table.position.set(cx + side * 1.3, 0, cz + 1.4);
+    world.add(table);
+    blockRects.push(sideRect(cx, side, 1.0, 1.6, cz + 1.1, cz + 1.7));
+    for (const sx of [-1, 1]) {
+      const chair = makeChair(['#5aa9a0', '#e07a5f', '#8e6ad0'][i % 3]);
+      chair.position.set(cx + side * (1.3 + sx * 0.62), 0, cz + 1.4);
+      chair.rotation.y = (side * sx > 0 ? -Math.PI / 2 : Math.PI / 2);
+      world.add(chair);
+    }
     const bin = makeBucket();
     bin.position.set(cx - side * 1.9, 0, cz - 2.0);
     world.add(bin);
@@ -840,7 +857,7 @@ function checkIn() {
   roomRuntime[i].occupied = front;
   front.room = i;
   front.state = 'toRoom';
-  front.path = getPath(front.mesh.position, V(info.cx + info.side * 0.6, info.cz + 1.0));
+  front.path = getPath(front.mesh.position, V(info.cx - info.side * 0.5, info.cz + 1.0));
   setBubble(front, null);
   sound.checkIn();
   return true;
@@ -1041,7 +1058,7 @@ function backToRoom(g) {
   g.mesh.position.y = 0;
   g.state = 'backToRoom';
   const info = slotInfo(g.room);
-  g.path = getPath(g.mesh.position, V(info.cx + info.side * 0.6, info.cz + 1.0));
+  g.path = getPath(g.mesh.position, V(info.cx - info.side * 0.5, info.cz + 1.0));
 }
 
 // Returnerer om gæsten går
@@ -1128,8 +1145,8 @@ function taskPos(i, key) {
   const { cx, cz, side } = slotInfo(i);
   switch (key) {
     case 'bed': return V(cx - side * 0.2, cz - 0.6);
-    case 'vac': return V(cx + side * 0.2, cz + 1.2);
-    case 'spray': return V(cx + side * 1.45, cz + 1.75);
+    case 'vac': return V(cx + side * 0.0, cz + 0.95);
+    case 'spray': return V(cx - side * 1.35, cz + 0.25);
     case 'trash': return V(cx - side * 1.5, cz - 1.75);
   }
 }
