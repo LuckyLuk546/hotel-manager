@@ -906,7 +906,8 @@ function updateGuests(dt) {
         g.state = 'leaving';
         setBubble(g, '😠');
         g.path = [V(1.4, pos.z + 1), EXIT.clone()];
-      } else if (g.wait > CFG.queueAngry) setBubble(g, '😠');
+      } else if (qi >= 2) setBubble(g, null);            // kun de forreste 2 viser smileys
+      else if (g.wait > CFG.queueAngry) setBubble(g, '😠');
       else if (g.wait > CFG.queueSad) setBubble(g, '😢');
     } else if (g.state === 'toRoom') {
       moving = !followPath(g, dt, CFG.guestSpeed);
@@ -1087,7 +1088,7 @@ function updateVisit(g, dt) {
     const pos = g.mesh.position;
     const dx = target.x - pos.x, dz = target.z - pos.z, d = Math.hypot(dx, dz);
     g.facWait += dt;
-    if (g.facWait > 7) { setBubble(g, g.facWait > 15 ? '😠' : '😤'); g.unhappy = true; }
+    if (g.facWait > 7) { setBubble(g, qi < 2 ? (g.facWait > 15 ? '😠' : '😤') : null); g.unhappy = true; }
     if (qi === 0 && rt.users.includes(null)) { rt.queue.shift(); setBubble(g, null); claimSpot(g); return false; }
     if (g.facWait > 26) { setBubble(g, null); backToRoom(g); return false; }   // giver op
     if (d > 0.05) {
