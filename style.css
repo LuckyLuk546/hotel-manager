@@ -1,0 +1,115 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #86cf5a;
+  font-family: -apple-system, BlinkMacSystemFont, "Arial Rounded MT Bold", "Segoe UI", sans-serif;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+#overlay { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+
+/* ---------- HUD ---------- */
+#hud {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 0; right: 0;
+  height: 64px;
+  pointer-events: none;
+}
+
+#star { position: absolute; left: 14px; top: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+
+#star-icon {
+  width: 58px; height: 58px;
+  background: #3ab6c9;
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  display: grid; place-items: center;
+  filter: drop-shadow(0 2px 0 #1d6f7c);
+}
+#star-icon span {
+  color: #fff; font-weight: 900; font-size: 19px; margin-top: 6px;
+  text-shadow: 0 2px 0 #1d6f7c, 0 0 3px #1d6f7c;
+}
+
+#xp-bar { width: 52px; height: 7px; border-radius: 4px; background: rgba(0,0,0,.25); overflow: hidden; }
+#xp-fill { height: 100%; width: 0%; background: #ffe14d; transition: width .4s; }
+
+#money {
+  position: absolute; left: 50%; top: 8px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px;
+  font-size: 30px; font-weight: 900; color: #fff;
+  text-shadow: 0 3px 0 #2b2b2b, 2px 0 0 #2b2b2b, -2px 0 0 #2b2b2b, 0 -2px 0 #2b2b2b;
+}
+#money .cash { font-size: 30px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.4)); }
+#money.bump { animation: bump .25s; }
+@keyframes bump { 50% { transform: translateX(-50%) scale(1.15); } }
+
+/* ---------- Toast ---------- */
+#toast {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 92px);
+  transform: translateX(-50%);
+  max-width: 86vw;
+  padding: 10px 16px; border-radius: 14px;
+  background: rgba(30, 30, 30, .78); color: #fff;
+  font-weight: 700; font-size: 15px; text-align: center;
+  opacity: 0; transition: opacity .3s;
+  pointer-events: none;
+}
+#toast.show { opacity: 1; }
+
+/* ---------- Joystick ---------- */
+#joystick {
+  position: fixed; width: 130px; height: 130px; margin: -65px 0 0 -65px;
+  border: 3px solid rgba(255,255,255,.85); border-radius: 50%;
+  display: none; pointer-events: none;
+}
+#knob {
+  position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px;
+  border-radius: 50%; background: rgba(225,225,225,.95);
+  box-shadow: 0 2px 6px rgba(0,0,0,.25);
+}
+
+/* ---------- Badges over the world ---------- */
+.badge {
+  position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  background: conic-gradient(#ffffff var(--deg, 0deg), rgba(255,255,255,.55) 0);
+  display: grid; place-items: center;
+  box-shadow: 0 2px 4px rgba(0,0,0,.25);
+}
+.badge .in {
+  width: 38px; height: 38px; border-radius: 50%;
+  background: var(--c, #2fb67c);
+  display: grid; place-items: center;
+  font-size: 21px; line-height: 1;
+}
+.badge.small { transform: scale(.82); }
+.badge.bounce { animation: bounce .8s ease-in-out infinite; }
+@keyframes bounce { 50% { translate: 0 -8px; } }
+
+.bubble {
+  position: absolute; margin: -58px 0 0 -22px;
+  width: 44px; height: 44px; border-radius: 50%;
+  background: #fff; display: grid; place-items: center;
+  font-size: 26px; box-shadow: 0 2px 4px rgba(0,0,0,.25);
+}
+.bubble::after {
+  content: ""; position: absolute; bottom: -6px; left: 50%; margin-left: -6px;
+  border: 6px solid transparent; border-top-color: #fff; border-bottom: 0;
+}
+.bubble.wide { width: auto; padding: 0 12px; border-radius: 22px; font-size: 15px; font-weight: 800; white-space: nowrap; margin-left: 0; transform: translateX(-50%); color: #444; }
+
+.fly {
+  position: fixed; z-index: 5; font-weight: 900; font-size: 22px; color: #fff;
+  text-shadow: 0 2px 0 #2b2b2b, 1px 0 0 #2b2b2b, -1px 0 0 #2b2b2b;
+  transition: left .6s ease-in, top .6s ease-in, transform .6s ease-in, opacity .6s;
+  pointer-events: none;
+}

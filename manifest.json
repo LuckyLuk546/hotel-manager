@@ -1,0 +1,14 @@
+{
+  "name": "Hotel Manager",
+  "short_name": "Hotel Manager",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#86cf5a",
+  "theme_color": "#86cf5a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

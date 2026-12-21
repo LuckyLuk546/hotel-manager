@@ -1,0 +1,1357 @@
+// Hotel Manager – Hotel Moltenow
+import * as THREE from 'three';
+import {
+  mat, rbox, makePerson, animatePerson, makeCat, animateCat, makeBed, makePlant,
+  makeBucket, makeToilet, makeTreadmill, makeDumbbellRack, makeMoneyStack, makeArrow,
+} from './models.js';
+import { sound } from './sound.js';
+
+// ================================================================ Indstillinger
+const CFG = {
+  playerSpeed: 4.2,
+  guestSpeed: 2.3,
+  staffSpeed: 2.6,
+  catSpeed: 1.2,
+  stayMin: 8, stayMax: 12,          // sekunder en gæst bliver på værelset
+  wearMin: 0.12, wearMax: 0.34,      // slid pr. gæst pr. opgave
+  playerCleanRate: 0.32,             // slid fjernet pr. sekund
+  cleanerRate: 0.16,
+  checkInTime: 0.7,
+  receptionistCheckIn: 1.4,
+  collectTime: 0.5,
+  buyTime: 1.2,
+  queueSad: 20, queueAngry: 35, queueLeave: 55,
+};
+
+// Priser og oplåsning (startværdier fra designdokumentet)
+const PRICES = {
+  room: (owned) => 50 * owned,                     // værelse 2 = 50, derefter +50
+  receptionist: (n) => (n === 0 ? 150 : 400),
+  cleaner: () => 200,
+  bathroom: (n) => 300 * Math.pow(2, n),
+  gym: (n) => 800 * Math.pow(2, n),
+};
+const UNLOCK = { receptionist: 2, cleaner: 3, bathroom: 2, gym: 8 };
+const CAPACITY = { bathroom: 4, gym: 10 };
+const MAX_RECEPTIONISTS = 3;
+
+const TASKS = [
+  { key: 'vac', icon: '🧹', name: 'Støvsug' },
+  { key: 'spray', icon: '🧽', name: 'Overflader' },
+  { key: 'bed', icon: '🛏️', name: 'Sengetøj' },
+  { key: 'trash', icon: '🗑️', name: 'Skrald' },
+];
+
+const COLORS = {
+  grass: '#86cf5a', wood: '#f1bb8c', carpet: '#d9443f', carpetEdge: '#b8322f',
+  roomFloor: '#f4a8a2', dirty: '#5e5048', bath: '#a6d8f0', gym: '#b9bdc8',
+  wall: '#f6dfc4', wallCap: '#fff3e2', wallBand: '#e2703c', door: '#f2892d',
+  desk: '#f5d49a', deskTop: '#ffe7b8',
+};
+
+// ================================================================ Geometri / layout
+const CORR = 1.5;              // halv korridorbredde
+const ROOM_HALF = 2.4;         // halv værelsesstørrelse
+const ROW_PITCH = 5;
+const LOBBY = { x0: -6, x1: 6, z0: 4, z1: 11 };
+const DESK_Z = 7;
+const SPOT_DX = 2.2;
+const PASS_X = -2.5;
+const PILE = new THREE.Vector3(-4.0, 0, 8.4);
+const SPAWN = new THREE.Vector3(0.7, 0, 14.5);
+const EXIT = new THREE.Vector3(-0.7, 0, 15);
+
+const rowZ = (r) => 1.5 - r * ROW_PITCH;
+function slotInfo(i) {
+  const row = Math.floor(i / 2);
+  const side = i % 2 === 0 ? -1 : 1;
+  const cz = rowZ(row);
+  const cx = side * (CORR + ROOM_HALF);
+  return {
+    row, side, cx, cz,
+    inner: new THREE.Vector3(side * (CORR + 0.8), 0, cz + 1.4),
+    outer: new THREE.Vector3(side * 0.7, 0, cz + 1.4),
+    center: new THREE.Vector3(cx, 0, cz),
+  };
+}
+
+// ================================================================ Tilstand
+const state = {
+  money: 0,
+  pile: 0,
+  slots: [{ type: 'room', wear: { vac: 0, spray: 0, bed: 0, trash: 0 } }],
+  receptionists: 0,
+  cleaners: 0,
+};
+
+function load() {
+  try {
+    const raw = localStorage.getItem('hotel-moltenow-save');
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    Object.assign(state, s);
+  } catch (e) { /* ingen gemt spil */ }
+}
+function save() {
+  try { localStorage.setItem('hotel-moltenow-save', JSON.stringify(state)); } catch (e) {}
+}
+
+const count = (type) => state.slots.filter((s) => s.type === type).length;
+const roomsOwned = () => count('room');
+const spotsCount = () => Math.min(MAX_RECEPTIONISTS, state.receptionists + 1);
+
+function xpTotal() {
+  return roomsOwned() * 10 + count('bathroom') * 25 + count('gym') * 30
+    + state.receptionists * 15 + state.cleaners * 15;
+}
+function levelFromXp(xp) { return 1 + Math.floor(Math.sqrt(xp / 12)); }
+function xpForLevel(l) { return 12 * (l - 1) * (l - 1); }
+const level = () => levelFromXp(xpTotal());
+
+function overloaded() {
+  const rooms = roomsOwned();
+  const list = [];
+  if (rooms >= 3 && rooms > count('bathroom') * CAPACITY.bathroom) list.push('bathroom');
+  if (count('gym') > 0 && rooms > count('gym') * CAPACITY.gym) list.push('gym');
+  return list;
+}
+
+// ================================================================ Three.js opsætning
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(COLORS.grass);
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+const CAM_OFFSET = new THREE.Vector3(0, 16.5, 9.5);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xcdb79a, 1.25));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -14; sun.shadow.camera.right = 14;
+sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -14;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 50;
+sun.shadow.bias = -0.0008;
+scene.add(sun, sun.target);
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  // Smallere skærm = lidt længere væk, så man ser nok af hotellet
+  camera.fov = w / h < 0.7 ? 46 : 40;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+const grass = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(COLORS.grass));
+grass.rotation.x = -Math.PI / 2;
+grass.position.y = -0.02;
+grass.receiveShadow = true;
+scene.add(grass);
+
+// ================================================================ Verden (genbygges ved køb)
+let world = new THREE.Group();
+scene.add(world);
+let walkRects = [];
+let blockRects = [];
+const roomFloors = new Map(); // slot-index -> mesh
+
+function floor(x0, x1, z0, z1, color, y = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.06, z1 - z0), mat(color));
+  m.position.set((x0 + x1) / 2, y - 0.03, (z0 + z1) / 2);
+  m.receiveShadow = true;
+  world.add(m);
+  return m;
+}
+
+function wall(x0, z0, x1, z1) {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  if (len < 0.01) return;
+  const g = new THREE.Group();
+  const h = 0.9, t = 0.2;
+  const body = rbox(len + t, h, t, COLORS.wall, 0.03);
+  body.position.y = h / 2;
+  const band = new THREE.Mesh(new THREE.BoxGeometry(len + t + 0.01, 0.16, t + 0.02), mat(COLORS.wallBand));
+  band.position.y = 0.08;
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(len + t + 0.02, 0.05, t + 0.04), mat(COLORS.wallCap));
+  cap.position.y = h + 0.02;
+  g.add(body, band, cap);
+  g.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+  g.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
+  world.add(g);
+}
+
+function doorPosts(x, z) {
+  for (const dz of [-0.62, 0.62]) {
+    const p = rbox(0.28, 1.0, 0.16, COLORS.door, 0.04);
+    p.position.set(x, 0.5, z + dz);
+    world.add(p);
+  }
+}
+
+function buildWorld() {
+  scene.remove(world);
+  world = new THREE.Group();
+  scene.add(world);
+  walkRects = [];
+  blockRects = [];
+  roomFloors.clear();
+
+  const nSlots = state.slots.length + offers.filter((o) => o.slot != null).length;
+  const rows = Math.max(1, Math.ceil(Math.max(nSlots, 1) / 2));
+  const corrEnd = rowZ(rows - 1) - ROOM_HALF - 0.1;
+
+  // Lobby
+  floor(LOBBY.x0, LOBBY.x1, LOBBY.z0, LOBBY.z1, COLORS.wood);
+  floor(-1.0, 1.0, LOBBY.z0, LOBBY.z1, COLORS.carpetEdge, 0.005);
+  floor(-0.85, 0.85, LOBBY.z0, LOBBY.z1, COLORS.carpet, 0.01);
+  floor(-1.0, 1.0, LOBBY.z1, 16, '#d9c3a0', -0.005); // gangsti ude på græsset
+  wall(LOBBY.x0, LOBBY.z0, LOBBY.x0, LOBBY.z1);
+  wall(LOBBY.x1, LOBBY.z0, LOBBY.x1, LOBBY.z1);
+  wall(LOBBY.x0, LOBBY.z1, -1.5, LOBBY.z1);
+  wall(1.5, LOBBY.z1, LOBBY.x1, LOBBY.z1);
+  wall(LOBBY.x0, LOBBY.z0, -CORR - 0.1, LOBBY.z0);
+  wall(CORR + 0.1, LOBBY.z0, LOBBY.x1, LOBBY.z0);
+  for (const [px, pz] of [[-5.4, 10.4], [5.4, 10.4], [-5.4, 4.6], [5.4, 4.6]]) {
+    const p = makePlant();
+    p.position.set(px, 0, pz);
+    world.add(p);
+  }
+  walkRects.push({ x0: LOBBY.x0 + 0.2, x1: LOBBY.x1 - 0.2, z0: LOBBY.z0 + 0.25, z1: LOBBY.z1 - 0.2 });
+
+  // Skranke (udvides med flere receptionister)
+  const spots = spotsCount();
+  const dx0 = -1.5, dx1 = 1.5 + SPOT_DX * (spots - 1);
+  const desk = rbox(dx1 - dx0, 0.85, 0.8, COLORS.desk, 0.08);
+  desk.position.set((dx0 + dx1) / 2, 0.425, DESK_Z);
+  const top = rbox(dx1 - dx0 + 0.12, 0.08, 0.92, COLORS.deskTop, 0.04);
+  top.position.set((dx0 + dx1) / 2, 0.88, DESK_Z);
+  world.add(desk, top);
+  for (let i = 0; i < spots; i++) {
+    const sign = rbox(0.6, 0.34, 0.04, COLORS.carpet, 0.03);
+    sign.position.set(i * SPOT_DX, 0.45, DESK_Z + 0.42);
+    world.add(sign);
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#e8b630'));
+    bell.position.set(i * SPOT_DX + 0.5, 0.92, DESK_Z + 0.1);
+    world.add(bell);
+  }
+  blockRects.push({ x0: dx0 - 0.2, x1: dx1 + 0.2, z0: DESK_Z - 0.6, z1: DESK_Z + 0.6 });
+
+  // Korridor
+  floor(-CORR, CORR, corrEnd, LOBBY.z0, COLORS.wood);
+  floor(-1.0, 1.0, corrEnd + 0.3, LOBBY.z0, COLORS.carpetEdge, 0.005);
+  floor(-0.85, 0.85, corrEnd + 0.3, LOBBY.z0, COLORS.carpet, 0.01);
+  walkRects.push({ x0: -CORR + 0.15, x1: CORR - 0.15, z0: corrEnd + 0.2, z1: LOBBY.z0 + 0.5 });
+  wall(-CORR - 0.1, corrEnd, CORR + 0.1, corrEnd);
+
+  // Rækker
+  for (let r = 0; r < rows; r++) {
+    for (const side of [-1, 1]) {
+      const i = r * 2 + (side === -1 ? 0 : 1);
+      const info = slotInfo(i);
+      const slot = state.slots[i];
+      const wx = side * (CORR + 0.1);
+      if (!slot) {
+        wall(wx, info.cz - ROOM_HALF, wx, info.cz + ROOM_HALF);
+        continue;
+      }
+      buildSlot(i, slot, info);
+    }
+  }
+
+  // Skygge-kamera følger med i updateCamera
+}
+
+function buildSlot(i, slot, info) {
+  const { cx, cz, side } = info;
+  const x0 = cx - ROOM_HALF, x1 = cx + ROOM_HALF, z0 = cz - ROOM_HALF, z1 = cz + ROOM_HALF;
+  const color = slot.type === 'room' ? COLORS.roomFloor : slot.type === 'bathroom' ? COLORS.bath : COLORS.gym;
+  const f = floor(x0, x1, z0, z1, color);
+  if (slot.type === 'room') {
+    f.material = new THREE.MeshLambertMaterial({ color });
+    roomFloors.set(i, f);
+  }
+
+  // Vægge med dør mod korridoren
+  const wx = side * (CORR + 0.1);
+  const far = side * (CORR + 0.1 + ROOM_HALF * 2);
+  const doorZ = cz + 1.4;
+  wall(wx, z0, wx, doorZ - 0.6);
+  wall(wx, doorZ + 0.6, wx, z1);
+  wall(far, z0, far, z1);
+  wall(wx, z0, far, z0);
+  if (info.row > 0) wall(wx, z1, far, z1); // række 0 deler væg med lobbyen
+  doorPosts(wx, doorZ);
+
+  walkRects.push({ x0: Math.min(x0, x1) + 0.35, x1: Math.max(x0, x1) - 0.35, z0: z0 + 0.35, z1: z1 - 0.35 });
+  walkRects.push({ x0: Math.min(wx - 0.6, wx + 0.6), x1: Math.max(wx - 0.6, wx + 0.6), z0: doorZ - 0.5, z1: doorZ + 0.5 });
+
+  if (slot.type === 'room') {
+    const bed = makeBed(['#f7b8c8', '#b9d7f7', '#c9efb5', '#f7e1a8'][i % 4]);
+    bed.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    bed.position.set(cx + side * 1.15, 0, cz - 0.6);
+    world.add(bed);
+    blockRects.push({ x0: Math.min(cx + side * 0.2, cx + side * 2.4), x1: Math.max(cx + side * 0.2, cx + side * 2.4), z0: cz - 1.5, z1: cz + 0.3 });
+    const stand = rbox(0.5, 0.5, 0.5, '#f0a030', 0.05);
+    stand.position.set(cx + side * 1.9, 0.25, cz + 1.7);
+    world.add(stand);
+    const bin = makeBucket();
+    bin.position.set(cx - side * 1.9, 0, cz - 2.0);
+    world.add(bin);
+    const plant = makePlant();
+    plant.position.set(cx + side * 1.95, 0, cz - 1.95);
+    world.add(plant);
+  } else if (slot.type === 'bathroom') {
+    for (let k = 0; k < 3; k++) {
+      const t = makeToilet();
+      t.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      t.position.set(cx + side * 1.95, 0, cz - 1.6 + k * 1.2);
+      world.add(t);
+      if (k < 2) {
+        const stall = rbox(1.0, 1.0, 0.08, '#e2574c', 0.02);
+        stall.position.set(cx + side * 1.75, 0.5, cz - 1.0 + k * 1.2);
+        world.add(stall);
+      }
+    }
+    blockRects.push({ x0: Math.min(cx + side * 1.2, cx + side * 2.4), x1: Math.max(cx + side * 1.2, cx + side * 2.4), z0: cz - 2.4, z1: cz + 1.0 });
+  } else if (slot.type === 'gym') {
+    for (let k = 0; k < 2; k++) {
+      const t = makeTreadmill();
+      t.position.set(cx + side * (0.9 + k * 1.0), 0, cz - 1.2);
+      world.add(t);
+    }
+    const rack = makeDumbbellRack();
+    rack.position.set(cx + side * 1.4, 0, cz + 1.3);
+    world.add(rack);
+    blockRects.push({ x0: Math.min(cx + side * 0.5, cx + side * 2.4), x1: Math.max(cx + side * 0.5, cx + side * 2.4), z0: cz - 2.1, z1: cz - 0.3 });
+  }
+}
+
+function updateRoomDirt() {
+  for (const [i, f] of roomFloors) {
+    const w = maxWear(state.slots[i]);
+    f.material.color.set(COLORS.roomFloor).lerp(new THREE.Color(COLORS.dirty), Math.min(0.75, w * 0.75));
+  }
+}
+
+// ================================================================ Gangbarhed og stier
+function inRect(r, x, z, m = 0) {
+  return x >= r.x0 + m && x <= r.x1 - m && z >= r.z0 + m && z <= r.z1 - m;
+}
+function walkable(x, z) {
+  if (!walkRects.some((r) => inRect(r, x, z))) return false;
+  return !blockRects.some((r) => inRect(r, x, z));
+}
+
+function areaOf(p) {
+  for (let i = 0; i < state.slots.length; i++) {
+    const info = slotInfo(i);
+    if (Math.abs(p.x - info.cx) < ROOM_HALF && Math.abs(p.z - info.cz) < ROOM_HALF) return { kind: 'slot', i };
+  }
+  if (Math.abs(p.x) <= CORR + 0.05 && p.z < LOBBY.z0) return { kind: 'corridor' };
+  if (p.z < DESK_Z - 0.6) return { kind: 'back' };
+  return { kind: 'front' };
+}
+
+const V = (x, z) => new THREE.Vector3(x, 0, z);
+function exitSeq(a, p) {
+  if (a.kind === 'slot') { const s = slotInfo(a.i); return [s.inner.clone(), s.outer.clone()]; }
+  if (a.kind === 'back') return [V(0, 3.6)];
+  if (a.kind === 'front') return [V(PASS_X, Math.min(Math.max(p.z, DESK_Z + 0.9), 10)), V(PASS_X, 5.2), V(0, 3.6)];
+  return [];
+}
+function getPath(from, to) {
+  const a = areaOf(from), b = areaOf(to);
+  if (a.kind === b.kind && (a.kind !== 'slot' || a.i === b.i)) return [to.clone()];
+  if ((a.kind === 'back' && b.kind === 'front') || (a.kind === 'front' && b.kind === 'back')) {
+    return [V(PASS_X, a.kind === 'front' ? Math.max(from.z, DESK_Z + 0.9) : 5.2),
+      V(PASS_X, a.kind === 'front' ? 5.2 : DESK_Z + 0.9), to.clone()];
+  }
+  const out = exitSeq(a, from);
+  const into = exitSeq(b, to).reverse();
+  return [...out, ...into, to.clone()];
+}
+
+// Flyt en figur langs en sti. Returnerer true når stien er færdig.
+function followPath(ent, dt, speed) {
+  if (!ent.path || ent.path.length === 0) return true;
+  const target = ent.path[0];
+  const pos = ent.mesh.position;
+  const dx = target.x - pos.x, dz = target.z - pos.z;
+  const d = Math.hypot(dx, dz);
+  const step = speed * dt;
+  if (d <= step) {
+    pos.x = target.x; pos.z = target.z;
+    ent.path.shift();
+    return ent.path.length === 0;
+  }
+  pos.x += (dx / d) * step;
+  pos.z += (dz / d) * step;
+  turnTowards(ent.mesh, dx, dz, dt);
+  return false;
+}
+function turnTowards(mesh, dx, dz, dt) {
+  const target = Math.atan2(dx, dz);
+  let diff = target - mesh.rotation.y;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  mesh.rotation.y += diff * Math.min(1, dt * 12);
+}
+
+// ================================================================ DOM-overlay (ikoner over verden)
+const overlay = document.getElementById('overlay');
+const tmpV = new THREE.Vector3();
+function toScreen(x, y, z) {
+  tmpV.set(x, y, z).project(camera);
+  return { x: (tmpV.x * 0.5 + 0.5) * window.innerWidth, y: (-tmpV.y * 0.5 + 0.5) * window.innerHeight, ok: tmpV.z < 1 };
+}
+function el(cls, html = '') {
+  const d = document.createElement('div');
+  d.className = cls;
+  d.innerHTML = html;
+  overlay.appendChild(d);
+  return d;
+}
+function placeEl(d, x, y, z) {
+  const s = toScreen(x, y, z);
+  d.style.left = s.x + 'px';
+  d.style.top = s.y + 'px';
+  d.style.display = s.ok ? '' : 'none';
+}
+function makeBadge(icon, color = '#2fb67c') {
+  const d = el('badge', `<div class="in">${icon}</div>`);
+  d.style.setProperty('--c', color);
+  return d;
+}
+function setBadge(d, progress, color, icon) {
+  d.style.setProperty('--deg', Math.round(progress * 360) + 'deg');
+  if (color) d.style.setProperty('--c', color);
+  if (icon && d.firstChild.textContent !== icon) d.firstChild.textContent = icon;
+}
+const wearColor = (w) => (w < 0.35 ? '#2fb67c' : w < 0.75 ? '#f2a22c' : '#e3463c');
+const maxWear = (slot) => Math.max(...TASKS.map((t) => slot.wear[t.key]));
+
+// ================================================================ Toast
+const toastEl = document.getElementById('toast');
+let toastTimer = 0;
+const toastSeen = new Map();
+function toast(msg, secs = 3, key = null, cooldown = 0) {
+  if (key) {
+    const last = toastSeen.get(key) || -999;
+    if (clock.elapsedTime - last < cooldown) return;
+    toastSeen.set(key, clock.elapsedTime);
+  }
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  toastTimer = secs;
+}
+
+// ================================================================ HUD
+const moneyEl = document.getElementById('money');
+const moneyVal = document.getElementById('money-value');
+const levelEl = document.getElementById('level');
+const xpFill = document.getElementById('xp-fill');
+let lastLevel = 0;
+function updateHud() {
+  moneyVal.textContent = Math.floor(state.money).toLocaleString('da-DK');
+  const xp = xpTotal();
+  const l = levelFromXp(xp);
+  levelEl.textContent = l;
+  const a = xpForLevel(l), b = xpForLevel(l + 1);
+  xpFill.style.width = Math.round(((xp - a) / (b - a)) * 100) + '%';
+  if (lastLevel && l > lastLevel) {
+    toast(`⭐ Hotellet er nu level ${l}! Flere gæster på vej.`, 3);
+    sound.levelUp();
+  }
+  lastLevel = l;
+}
+function bumpMoney() {
+  moneyEl.classList.remove('bump');
+  void moneyEl.offsetWidth;
+  moneyEl.classList.add('bump');
+}
+
+// ================================================================ Spilleren
+const player = {
+  mesh: makePerson({
+    skin: '#f7cfb0', hair: '#d8662a', hairStyle: 'pony', top: '#ffffff', vest: '#d9452b',
+    bottom: 'skirt', bottomColor: '#232323',
+  }),
+};
+player.mesh.position.set(0, 0, 9.4);
+player.mesh.rotation.y = Math.PI;
+scene.add(player.mesh);
+
+// ================================================================ Input: joystick + tastatur
+const joyEl = document.getElementById('joystick');
+const knobEl = document.getElementById('knob');
+const input = { x: 0, z: 0, active: false, id: null, ox: 0, oy: 0 };
+const keys = new Set();
+
+function joyStart(id, x, y) {
+  sound.unlock();
+  input.active = true; input.id = id; input.ox = x; input.oy = y;
+  joyEl.style.left = x + 'px'; joyEl.style.top = y + 'px';
+  joyEl.style.display = 'block';
+  knobEl.style.transform = 'translate(0,0)';
+}
+function joyMove(x, y) {
+  let dx = x - input.ox, dy = y - input.oy;
+  const d = Math.hypot(dx, dy), max = 52;
+  if (d > max) { dx = (dx / d) * max; dy = (dy / d) * max; }
+  knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+  const mag = Math.min(1, d / max);
+  input.x = d > 4 ? (dx / Math.max(d, 1)) * mag : 0;
+  input.z = d > 4 ? (dy / Math.max(d, 1)) * mag : 0;
+}
+function joyEnd() {
+  input.active = false; input.id = null; input.x = 0; input.z = 0;
+  joyEl.style.display = 'none';
+}
+window.addEventListener('touchstart', (e) => {
+  if (input.active) return;
+  const t = e.changedTouches[0];
+  joyStart(t.identifier, t.clientX, t.clientY);
+  e.preventDefault();
+}, { passive: false });
+window.addEventListener('touchmove', (e) => {
+  for (const t of e.changedTouches) if (t.identifier === input.id) joyMove(t.clientX, t.clientY);
+  e.preventDefault();
+}, { passive: false });
+window.addEventListener('touchend', (e) => {
+  for (const t of e.changedTouches) if (t.identifier === input.id) joyEnd();
+});
+window.addEventListener('touchcancel', joyEnd);
+window.addEventListener('mousedown', (e) => joyStart('mouse', e.clientX, e.clientY));
+window.addEventListener('mousemove', (e) => { if (input.id === 'mouse') joyMove(e.clientX, e.clientY); });
+window.addEventListener('mouseup', () => { if (input.id === 'mouse') joyEnd(); });
+window.addEventListener('keydown', (e) => { keys.add(e.key.toLowerCase()); sound.unlock(); });
+window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+
+function readInput() {
+  let x = input.x, z = input.z;
+  if (keys.has('a') || keys.has('arrowleft')) x -= 1;
+  if (keys.has('d') || keys.has('arrowright')) x += 1;
+  if (keys.has('w') || keys.has('arrowup')) z -= 1;
+  if (keys.has('s') || keys.has('arrowdown')) z += 1;
+  const m = Math.hypot(x, z);
+  if (m > 1) { x /= m; z /= m; }
+  return { x, z, m: Math.min(1, m) };
+}
+
+function updatePlayer(dt) {
+  const inp = readInput();
+  const pos = player.mesh.position;
+  const moving = inp.m > 0.05;
+  if (moving) {
+    const sp = CFG.playerSpeed * inp.m * dt;
+    const nx = pos.x + inp.x * sp, nz = pos.z + inp.z * sp;
+    if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; }
+    else if (walkable(nx, pos.z)) pos.x = nx;
+    else if (walkable(pos.x, nz)) pos.z = nz;
+    turnTowards(player.mesh, inp.x, inp.z, dt);
+  }
+  animatePerson(player.mesh, dt, moving);
+}
+
+// ================================================================ Gæster
+const guestLooks = [];
+const SKINS = ['#f7d4b8', '#eab48f', '#c98b62', '#8d5a3b', '#f3c6a5'];
+const HAIRS = ['#2b1d14', '#5a3825', '#e0c070', '#9a4f2a', '#1a1a1a', '#b8b8b8'];
+const TOPS = ['#5b7bd5', '#57b4e0', '#e2c94c', '#8e6ad0', '#5ac48a', '#e07a9d', '#e46b46'];
+const BOTTOMS = ['#3a3f55', '#2e5e9e', '#6b4e3d', '#2a2a2a', '#7a7a8a'];
+const STYLES = ['short', 'bun', 'long', 'pony', 'short'];
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+function randomGuestLook() {
+  const skirt = Math.random() < 0.4;
+  return {
+    skin: pick(SKINS), hair: pick(HAIRS), hairStyle: pick(STYLES), top: pick(TOPS),
+    bottom: skirt ? 'skirt' : 'pants', bottomColor: pick(BOTTOMS),
+  };
+}
+
+const guests = [];
+const queue = [];
+let spawnTimer = 2;
+
+function spawnGuest() {
+  const mesh = makePerson(randomGuestLook());
+  mesh.position.copy(SPAWN);
+  mesh.rotation.y = Math.PI;
+  scene.add(mesh);
+  const g = { mesh, state: 'queue', wait: 0, room: null, stay: 0, bubble: null, mood: null, path: null };
+  guests.push(g);
+  queue.push(g);
+}
+
+function queuePos(i) { return V(0, DESK_Z + 1.05 + i * 0.8); }
+
+function setBubble(g, emoji) {
+  if (g.mood === emoji) return;
+  g.mood = emoji;
+  if (!emoji) { if (g.bubble) { g.bubble.remove(); g.bubble = null; } return; }
+  if (!g.bubble) g.bubble = el('bubble');
+  g.bubble.textContent = emoji;
+}
+
+function freeRoom() {
+  let best = null;
+  state.slots.forEach((s, i) => {
+    if (s.type !== 'room' || best !== null) return;
+    if (!roomRuntime[i]?.occupied && maxWear(s) < 0.75) best = i;
+  });
+  return best;
+}
+
+function checkIn() {
+  if (!queue.length) return false;
+  const front = queue[0];
+  if (front.mesh.position.distanceTo(queuePos(0)) > 0.6) return false;
+  const i = freeRoom();
+  if (i === null) {
+    toast('Ingen ledige værelser – gør rent eller byg flere!', 2.5, 'noroom', 6);
+    return false;
+  }
+  queue.shift();
+  const info = slotInfo(i);
+  roomRuntime[i].occupied = front;
+  front.room = i;
+  front.state = 'toRoom';
+  front.path = getPath(front.mesh.position, V(info.cx + info.side * 0.6, info.cz + 1.0));
+  setBubble(front, null);
+  sound.checkIn();
+  return true;
+}
+
+function updateGuests(dt) {
+  const lvl = level();
+  spawnTimer -= dt;
+  const interval = Math.max(2.6, 9.5 - lvl * 0.7);
+  if (spawnTimer <= 0) {
+    spawnTimer = interval * (0.7 + Math.random() * 0.6);
+    if (queue.length < 9) spawnGuest();
+  }
+
+  const over = overloaded();
+
+  for (let k = guests.length - 1; k >= 0; k--) {
+    const g = guests[k];
+    let moving = false;
+
+    if (g.state === 'queue') {
+      const qi = queue.indexOf(g);
+      const target = queuePos(qi);
+      const pos = g.mesh.position;
+      const dx = target.x - pos.x, dz = target.z - pos.z, d = Math.hypot(dx, dz);
+      if (d > 0.05) {
+        const step = Math.min(d, CFG.guestSpeed * dt);
+        pos.x += (dx / d) * step; pos.z += (dz / d) * step;
+        turnTowards(g.mesh, dx, dz, dt);
+        moving = true;
+      } else {
+        turnTowards(g.mesh, 0, -1, dt);
+        g.wait += dt;
+      }
+      if (g.wait > CFG.queueLeave) {
+        queue.splice(qi, 1);
+        g.state = 'leaving';
+        setBubble(g, '😠');
+        g.path = [V(1.4, pos.z + 1), EXIT.clone()];
+      } else if (g.wait > CFG.queueAngry) setBubble(g, '😠');
+      else if (g.wait > CFG.queueSad) setBubble(g, '😢');
+    } else if (g.state === 'toRoom') {
+      moving = !followPath(g, dt, CFG.guestSpeed);
+      if (!moving) {
+        g.state = 'inRoom';
+        g.stay = CFG.stayMin + Math.random() * (CFG.stayMax - CFG.stayMin);
+        g.mesh.visible = false;
+      }
+    } else if (g.state === 'inRoom') {
+      g.stay -= dt;
+      if (g.stay <= 0) {
+        const slot = state.slots[g.room];
+        for (const t of TASKS) {
+          slot.wear[t.key] = Math.min(1, slot.wear[t.key] + CFG.wearMin + Math.random() * (CFG.wearMax - CFG.wearMin));
+        }
+        roomRuntime[g.room].occupied = null;
+        g.mesh.visible = true;
+        g.state = 'toPile';
+        const unhappy = over.length > 0;
+        g.pay = Math.round((12 + lvl * 2) * (unhappy ? 0.7 : 1));
+        setBubble(g, unhappy ? '😠' : null);
+        g.path = getPath(g.mesh.position, V(PILE.x + 0.9, PILE.z + 0.2));
+        g.room = null;
+        updateRoomDirt();
+      }
+    } else if (g.state === 'toPile') {
+      moving = !followPath(g, dt, CFG.guestSpeed);
+      if (!moving) {
+        state.pile += g.pay;
+        sound.coinDrop();
+        refreshPile();
+        g.state = 'leaving';
+        if (!g.mood) setBubble(g, '😊');
+        g.path = [V(-1.2, 10.8), EXIT.clone()];
+      }
+    } else if (g.state === 'leaving') {
+      moving = !followPath(g, dt, CFG.guestSpeed);
+      if (!moving) {
+        scene.remove(g.mesh);
+        setBubble(g, null);
+        guests.splice(k, 1);
+        continue;
+      }
+    }
+
+    animatePerson(g.mesh, dt, moving);
+    if (g.bubble) placeEl(g.bubble, g.mesh.position.x, 1.75, g.mesh.position.z);
+  }
+}
+
+// ================================================================ Værelser (runtime)
+const roomRuntime = [];
+function syncRoomRuntime() {
+  state.slots.forEach((s, i) => {
+    if (!roomRuntime[i]) roomRuntime[i] = { occupied: null, badges: {}, sleep: null, angry: null };
+    const rt = roomRuntime[i];
+    if (s.type === 'room') {
+      for (const t of TASKS) if (!rt.badges[t.key]) { rt.badges[t.key] = makeBadge(t.icon); rt.badges[t.key].classList.add('small'); }
+      if (!rt.sleep) rt.sleep = el('bubble', '💤');
+    } else if (!rt.angry) {
+      rt.angry = el('bubble', '😠');
+    }
+  });
+}
+
+function taskPos(i, key) {
+  const { cx, cz, side } = slotInfo(i);
+  switch (key) {
+    case 'bed': return V(cx - side * 0.2, cz - 0.6);
+    case 'vac': return V(cx + side * 0.2, cz + 1.2);
+    case 'spray': return V(cx + side * 1.45, cz + 1.75);
+    case 'trash': return V(cx - side * 1.5, cz - 1.75);
+  }
+}
+
+// ================================================================ Zoner (stå i zonen for at gøre noget)
+// Hver zone: { id, pos, r, kind, ... }. Kun én zone er aktiv for spilleren ad gangen.
+let activeZone = null;
+let zoneProgress = 0;
+let zoneLocked = null;     // køb skal man gå ud af og ind i igen
+let cleanStart = 0;
+
+function serveZonePos() { return V((spotsCount() - 1) * SPOT_DX, DESK_Z - 0.95); }
+
+function playerZones() {
+  const zones = [];
+  // Skranke: den ledige plads uden receptionist
+  if (state.receptionists < MAX_RECEPTIONISTS) zones.push({ id: 'serve', pos: serveZonePos(), r: 0.6, kind: 'serve' });
+  if (state.pile > 0) zones.push({ id: 'pile', pos: PILE, r: 0.95, kind: 'pile' });
+  state.slots.forEach((s, i) => {
+    if (s.type !== 'room') return;
+    for (const t of TASKS) {
+      const id = `task-${i}-${t.key}`;
+      if (s.wear[t.key] >= 0.2 || (activeZone && activeZone.id === id)) zones.push({ id, pos: taskPos(i, t.key), r: 0.65, kind: 'task', i, key: t.key });
+    }
+  });
+  for (const o of offers) zones.push({ id: o.id, pos: o.pos, kind: 'buy', offer: o, rect: true });
+  return zones;
+}
+
+function zoneContains(z, p) {
+  if (z.rect) return Math.abs(p.x - z.pos.x) < 0.85 && Math.abs(p.z - z.pos.z) < 0.65;
+  return Math.hypot(p.x - z.pos.x, p.z - z.pos.z) < z.r;
+}
+
+function leaveZone() {
+  if (activeZone && activeZone.kind === 'task' && zoneProgress < 1) {
+    // Gik for tidligt: opgaven bliver ikke færdig
+    state.slots[activeZone.i].wear[activeZone.key] = cleanStart;
+    updateRoomDirt();
+  }
+  if (activeZone && activeZone.kind === 'buy') activeZone.offer.progress = 0;
+  activeZone = null;
+  zoneProgress = 0;
+}
+
+function updateZones(dt) {
+  const p = player.mesh.position;
+  const zones = playerZones();
+  let inside = null;
+  for (const z of zones) if (zoneContains(z, p)) { inside = z; break; }
+
+  if (zoneLocked && (!inside || inside.id !== zoneLocked)) zoneLocked = null;
+  if (!inside || (activeZone && inside.id !== activeZone.id)) leaveZone();
+  if (!inside || inside.id === zoneLocked) return;
+
+  if (!activeZone) {
+    activeZone = inside;
+    zoneProgress = 0;
+    if (inside.kind === 'task') cleanStart = state.slots[inside.i].wear[inside.key];
+  }
+  const z = activeZone;
+
+  if (z.kind === 'serve') {
+    if (!queue.length) { zoneProgress = 0; return; }
+    zoneProgress += dt / CFG.checkInTime;
+    if (zoneProgress >= 1) { zoneProgress = 0; checkIn(); }
+  } else if (z.kind === 'pile') {
+    zoneProgress += dt / CFG.collectTime;
+    if (zoneProgress >= 1) { collectPile(); activeZone = null; zoneProgress = 0; }
+  } else if (z.kind === 'task') {
+    const slot = state.slots[z.i];
+    if (roomRuntime[z.i].occupied && roomRuntime[z.i].occupied.state === 'inRoom') {
+      toast('Der er en gæst på værelset – vent til de tjekker ud.', 2, 'busy', 5);
+      return;
+    }
+    slot.wear[z.key] = Math.max(0, slot.wear[z.key] - CFG.playerCleanRate * dt);
+    zoneProgress = cleanStart > 0 ? 1 - slot.wear[z.key] / cleanStart : 1;
+    spawnSparkle(z.pos, dt);
+    updateRoomDirt();
+    if (slot.wear[z.key] <= 0) {
+      slot.wear[z.key] = 0;
+      zoneProgress = 1;
+      sound.ding();
+      activeZone = null;
+      zoneProgress = 0;
+    }
+  } else if (z.kind === 'buy') {
+    const o = z.offer;
+    if (o.locked) return;
+    zoneProgress += dt / CFG.buyTime;
+    o.progress = Math.min(1, zoneProgress);
+    if (zoneProgress >= 1) {
+      if (state.money >= o.price) {
+        state.money -= o.price;
+        o.buy();
+        sound.buy();
+        afterPurchase();
+      } else {
+        sound.error();
+        o.errorTime = 1.2;
+        toast('Ikke penge nok', 1.5);
+      }
+      o.progress = 0;
+      zoneLocked = z.id;
+      activeZone = null;
+      zoneProgress = 0;
+    }
+  }
+}
+
+// ================================================================ Pengebunken
+let pileMesh = null;
+const pileBadge = makeBadge('💵', '#2fb67c');
+pileBadge.classList.add('bounce');
+function refreshPile() {
+  if (pileMesh) scene.remove(pileMesh);
+  const n = Math.min(24, Math.ceil(state.pile / 10));
+  pileMesh = n > 0 ? makeMoneyStack(n) : null;
+  if (pileMesh) { pileMesh.position.copy(PILE); scene.add(pileMesh); }
+}
+function collectPile() {
+  const amount = state.pile;
+  if (amount <= 0) return;
+  state.pile = 0;
+  refreshPile();
+  sound.coins();
+  const s = toScreen(PILE.x, 0.8, PILE.z);
+  const f = document.createElement('div');
+  f.className = 'fly';
+  f.textContent = `+${amount} 💵`;
+  f.style.left = s.x + 'px';
+  f.style.top = s.y + 'px';
+  document.body.appendChild(f);
+  const r = moneyEl.getBoundingClientRect();
+  requestAnimationFrame(() => {
+    f.style.left = (r.left + r.width / 2 - 30) + 'px';
+    f.style.top = r.top + 'px';
+    f.style.transform = 'scale(.7)';
+    f.style.opacity = '0.4';
+  });
+  setTimeout(() => {
+    f.remove();
+    state.money += amount;
+    bumpMoney();
+    updateHud();
+    save();
+  }, 620);
+}
+
+// ================================================================ Gnister ved rengøring
+const sparkles = [];
+let sparkleTimer = 0;
+const sparkleGeo = new THREE.OctahedronGeometry(0.06);
+const sparkleMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true });
+function spawnSparkle(pos, dt) {
+  sparkleTimer -= dt;
+  if (sparkleTimer > 0) return;
+  sparkleTimer = 0.07;
+  const m = new THREE.Mesh(sparkleGeo, sparkleMat.clone());
+  m.material.color.set(Math.random() < 0.5 ? '#ffffff' : '#bfe9ff');
+  m.position.set(pos.x + (Math.random() - 0.5) * 0.9, 0.2 + Math.random() * 0.4, pos.z + (Math.random() - 0.5) * 0.9);
+  scene.add(m);
+  sparkles.push({ m, life: 0.8 });
+}
+function updateSparkles(dt) {
+  for (let i = sparkles.length - 1; i >= 0; i--) {
+    const s = sparkles[i];
+    s.life -= dt;
+    s.m.position.y += dt * 0.8;
+    s.m.rotation.y += dt * 6;
+    s.m.material.opacity = Math.max(0, s.life / 0.8);
+    if (s.life <= 0) { scene.remove(s.m); s.m.material.dispose(); sparkles.splice(i, 1); }
+  }
+}
+
+// ================================================================ Køb (felter på gulvet)
+let offers = [];
+const offerMeshes = new Map();
+
+function makeOffer(id, pos, icon, label, price, buy, locked = false, lockText = '') {
+  return { id, pos, icon, label, price, buy, locked, lockText, progress: 0, errorTime: 0 };
+}
+
+function computeOffers() {
+  const rooms = roomsOwned();
+  const list = [];
+  let next = state.slots.length;
+
+  // Nyt værelse i næste ledige plads
+  {
+    const i = next++;
+    const info = slotInfo(i);
+    list.push(Object.assign(makeOffer(`room-${i}`, V(info.side * 0.55, info.cz + 1.4), '🛏️', 'Værelse', PRICES.room(rooms), () => {
+      state.slots[i] = { type: 'room', wear: { vac: 0, spray: 0, bed: 0, trash: 0 } };
+      toast('Nyt værelse bygget! 🛏️', 2);
+    }), { slot: i }));
+  }
+  // Faciliteter
+  const fac = [
+    { type: 'bathroom', icon: '🚽', label: 'Badeværelse', unlock: UNLOCK.bathroom },
+    { type: 'gym', icon: '🏋️', label: 'Gym', unlock: UNLOCK.gym },
+  ];
+  for (const f of fac) {
+    if (rooms < f.unlock) continue;
+    const have = count(f.type);
+    const needed = have === 0 || overloaded().includes(f.type);
+    if (!needed) continue;
+    const i = next++;
+    const info = slotInfo(i);
+    list.push(Object.assign(makeOffer(`${f.type}-${i}`, V(info.side * 0.55, info.cz + 1.4), f.icon, f.label, PRICES[f.type](have), () => {
+      state.slots[i] = { type: f.type, wear: { vac: 0, spray: 0, bed: 0, trash: 0 } };
+      toast(`${f.label} bygget! ${f.icon}`, 2);
+    }), { slot: i }));
+  }
+  // Receptionist
+  if (rooms >= UNLOCK.receptionist && state.receptionists < MAX_RECEPTIONISTS) {
+    const n = state.receptionists;
+    const x = n === 0 ? SPOT_DX : n * SPOT_DX;
+    list.push(makeOffer(`recep-${n}`, V(x, 5.0), '🛎️', 'Receptionist', PRICES.receptionist(n), () => {
+      state.receptionists++;
+      spawnStaff('receptionist', state.receptionists - 1);
+      toast('Receptionist ansat! Hun tager imod gæsterne.', 2.5);
+    }));
+  }
+  // Rengøringspersonale
+  if (rooms >= UNLOCK.cleaner) {
+    const max = Math.floor(rooms / 3);
+    const locked = state.cleaners >= max;
+    list.push(makeOffer(`clean-${state.cleaners}`, V(-4.3, 5.0), '🧹', 'Rengøring', PRICES.cleaner(), () => {
+      state.cleaners++;
+      spawnStaff('cleaner', state.cleaners - 1);
+      toast('Rengøringspersonale ansat! 🧹', 2);
+    }, locked, `Flere ved ${(max + 1) * 3} værelser`));
+  }
+  return list;
+}
+
+function drawOffer(ctx, o) {
+  const W = 256, H = 200;
+  ctx.clearRect(0, 0, W, H);
+  const affordable = state.money >= o.price && !o.locked;
+  // Baggrund
+  ctx.fillStyle = 'rgba(60, 40, 30, 0.16)';
+  roundRect(ctx, 10, 10, W - 20, H - 20, 26);
+  ctx.fill();
+  // Fremdrift (fylder fra venstre)
+  if (o.progress > 0) {
+    ctx.save();
+    roundRect(ctx, 10, 10, W - 20, H - 20, 26);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 160, 40, 0.75)';
+    ctx.fillRect(10, 10, (W - 20) * o.progress, H - 20);
+    ctx.restore();
+  }
+  // Hjørnebeslag
+  ctx.strokeStyle = o.errorTime > 0 ? '#e3463c' : '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  const L = 34, m = 14;
+  for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + sy * L); ctx.quadraticCurveTo(x, y, x + sx * L, y);
+    ctx.stroke();
+  }
+  // Ikon
+  ctx.font = '60px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(o.errorTime > 0 ? '❌' : o.icon, W / 2, 78);
+  // Pris
+  ctx.font = '900 46px -apple-system, "Arial Rounded MT Bold", sans-serif';
+  const shown = o.locked ? '' : String(Math.ceil(o.price * (1 - o.progress)));
+  if (o.locked) {
+    ctx.font = '800 22px -apple-system, sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(o.lockText, W / 2, 150);
+  } else {
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#2b2b2b';
+    ctx.strokeText(shown, W / 2, 148);
+    ctx.fillStyle = affordable ? '#5df06a' : '#cfcfcf';
+    ctx.fillText(shown, W / 2, 148);
+  }
+}
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function syncOfferMeshes() {
+  const ids = new Set(offers.map((o) => o.id));
+  for (const [id, m] of offerMeshes) {
+    if (!ids.has(id)) { scene.remove(m.mesh); m.tex.dispose(); offerMeshes.delete(id); }
+  }
+  for (const o of offers) {
+    if (offerMeshes.has(o.id)) continue;
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 200;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.37), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(o.pos.x, 0.03, o.pos.z);
+    scene.add(mesh);
+    offerMeshes.set(o.id, { mesh, tex, ctx: c.getContext('2d'), key: '' });
+  }
+}
+function updateOfferMeshes(dt) {
+  for (const o of offers) {
+    const m = offerMeshes.get(o.id);
+    if (!m) continue;
+    if (o.errorTime > 0) o.errorTime -= dt;
+    const key = `${o.progress.toFixed(2)}|${state.money >= o.price}|${o.errorTime > 0}|${o.locked}`;
+    if (key !== m.key) { drawOffer(m.ctx, o); m.tex.needsUpdate = true; m.key = key; }
+  }
+}
+
+function afterPurchase() {
+  offers = computeOffers();
+  buildWorld();
+  syncRoomRuntime();
+  syncOfferMeshes();
+  updateRoomDirt();
+  updateHud();
+  save();
+}
+
+// ================================================================ Personale
+const staff = [];
+function spawnStaff(kind, n) {
+  let mesh;
+  if (kind === 'receptionist') {
+    mesh = makePerson({ skin: pick(SKINS), hair: ['#3b2618', '#e0c070', '#1a1a1a'][n % 3], hairStyle: 'bun', top: '#ffffff', vest: '#2f4fa8', bottom: 'skirt', bottomColor: '#232323' });
+    mesh.position.set(n * SPOT_DX, 0, DESK_Z - 0.95);
+    mesh.rotation.y = 0;
+  } else {
+    mesh = makePerson({ skin: pick(SKINS), hair: pick(HAIRS), hairStyle: 'short', top: '#7fd0e8', apron: '#ffffff', bottom: 'pants', bottomColor: '#3a6fa0' });
+    mesh.position.copy(cleanerHome(n));
+  }
+  scene.add(mesh);
+  staff.push({ kind, n, mesh, timer: 0, state: 'idle', target: null, path: null, badge: null });
+}
+function cleanerHome(n) { return V(-4.8 + (n % 4) * 0.6, 5.0 + Math.floor(n / 4) * 0.6); }
+
+function updateStaff(dt) {
+  for (const s of staff) {
+    let moving = false;
+    if (s.kind === 'receptionist') {
+      turnTowards(s.mesh, 0, 1, dt);
+      s.timer += dt;
+      if (s.timer >= CFG.receptionistCheckIn && queue.length) {
+        if (checkIn()) s.timer = 0;
+        else s.timer = CFG.receptionistCheckIn * 0.5;
+      }
+    } else {
+      if (s.state === 'idle') {
+        s.timer -= dt;
+        if (s.timer <= 0) {
+          s.timer = 1;
+          const job = findCleaningJob();
+          if (job) {
+            s.target = job;
+            roomRuntime[job.i].cleaner = roomRuntime[job.i].cleaner || {};
+            roomRuntime[job.i].cleaner[job.key] = s;
+            s.state = 'walk';
+            s.path = getPath(s.mesh.position, taskPos(job.i, job.key));
+          } else if (s.mesh.position.distanceTo(cleanerHome(s.n)) > 0.3 && !s.path?.length) {
+            s.path = getPath(s.mesh.position, cleanerHome(s.n));
+          }
+        }
+        if (s.path?.length) moving = !followPath(s, dt, CFG.staffSpeed);
+      } else if (s.state === 'walk') {
+        moving = !followPath(s, dt, CFG.staffSpeed);
+        if (!moving) s.state = 'clean';
+      } else if (s.state === 'clean') {
+        const { i, key } = s.target;
+        const slot = state.slots[i];
+        if (roomRuntime[i].occupied?.state === 'inRoom') { /* vent */ } else {
+          slot.wear[key] = Math.max(0, slot.wear[key] - CFG.cleanerRate * dt);
+          spawnSparkle(taskPos(i, key), dt * 0.5);
+          updateRoomDirt();
+        }
+        if (slot.wear[key] <= 0) {
+          roomRuntime[i].cleaner[key] = null;
+          s.state = 'idle';
+          s.timer = 0.3;
+        }
+      }
+    }
+    animatePerson(s.mesh, dt, moving);
+  }
+}
+
+function findCleaningJob() {
+  let best = null, bestW = 0.34;
+  state.slots.forEach((slot, i) => {
+    if (slot.type !== 'room') return;
+    const rt = roomRuntime[i];
+    if (rt.occupied?.state === 'inRoom') return;
+    for (const t of TASKS) {
+      const w = slot.wear[t.key];
+      if (w > bestW && !rt.cleaner?.[t.key] && !(activeZone && activeZone.id === `task-${i}-${t.key}`)) {
+        best = { i, key: t.key }; bestW = w;
+      }
+    }
+  });
+  return best;
+}
+
+// ================================================================ Katte: Balder, Mirah og Micah
+const cats = [
+  { name: 'Balder', look: { fur: '#f1e6d8', chest: '#fbf6ef', mask: '#6d5a4f', ears: '#5b4a41', paws: '#a88b78', tail: '#8a7465', eyes: '#4aa3ff', fluffy: true } },
+  { name: 'Mirah', look: { fur: '#1d1d22', eyes: '#c9d84b', fluffy: true } },
+  { name: 'Micah', look: { fur: '#18181c', eyes: '#c9d84b', slim: true } },
+].map((c, k) => {
+  const mesh = makeCat(c.look);
+  mesh.position.set(-3 + k * 2.6, 0, 9.5 - k * 0.6);
+  scene.add(mesh);
+  return { ...c, mesh, path: null, pause: 1 + k * 2, meowCd: 0, bubble: null, bubbleTime: 0 };
+});
+
+function randomCatSpot() {
+  const opts = [V(-4 + Math.random() * 3, 8.5 + Math.random() * 2), V(3 + Math.random() * 2.5, 8.5 + Math.random() * 2), V((Math.random() - 0.5) * 1.6, 3.5 - Math.random() * 3)];
+  state.slots.forEach((s, i) => {
+    if (s.type === 'room' && !roomRuntime[i]?.occupied) {
+      const info = slotInfo(i);
+      opts.push(V(info.cx - info.side * 0.6, info.cz + 0.9 + Math.random() * 0.8));
+    }
+  });
+  const p = pick(opts);
+  return walkable(p.x, p.z) ? p : V(-3, 9.5);
+}
+
+function updateCats(dt, t) {
+  for (const c of cats) {
+    let moving = false;
+    if (c.path?.length) {
+      moving = !followPath(c, dt, CFG.catSpeed);
+    } else {
+      c.pause -= dt;
+      if (c.pause <= 0) {
+        c.pause = 3 + Math.random() * 6;
+        c.path = getPath(c.mesh.position, randomCatSpot());
+      }
+    }
+    animateCat(c.mesh, dt, moving, t);
+
+    // Miav når katten ser spilleren
+    c.meowCd -= dt;
+    const d = c.mesh.position.distanceTo(player.mesh.position);
+    if (d < 2.2 && c.meowCd <= 0) {
+      c.meowCd = 9 + Math.random() * 5;
+      sound.meow(c.name);
+      if (!c.bubble) c.bubble = el('bubble wide');
+      c.bubble.textContent = `🐱 ${c.name}: Miav!`;
+      c.bubbleTime = 2.2;
+    }
+    if (c.bubble) {
+      c.bubbleTime -= dt;
+      if (c.bubbleTime <= 0) { c.bubble.remove(); c.bubble = null; }
+      else placeEl(c.bubble, c.mesh.position.x, 1.0, c.mesh.position.z);
+    }
+  }
+}
+
+// ================================================================ Guide-pil
+const arrow = makeArrow();
+scene.add(arrow);
+let arrowTarget = null, arrowTimer = 0;
+function updateArrow(dt, t) {
+  arrowTimer -= dt;
+  if (arrowTimer <= 0) {
+    arrowTimer = 0.4;
+    arrowTarget = null;
+    const p = player.mesh.position;
+    if (state.receptionists === 0 && queue.length && freeRoom() !== null) arrowTarget = serveZonePos();
+    else if (state.pile >= 10) arrowTarget = PILE;
+    else {
+      let best = null, bd = 1e9;
+      state.slots.forEach((s, i) => {
+        if (s.type !== 'room' || state.cleaners > 0) return;
+        if (roomRuntime[i]?.occupied?.state === 'inRoom') return;
+        for (const tk of TASKS) {
+          if (s.wear[tk.key] >= 0.75) {
+            const tp = taskPos(i, tk.key);
+            const d = tp.distanceTo(p);
+            if (d < bd) { bd = d; best = tp; }
+          }
+        }
+      });
+      if (best && freeRoom() === null) arrowTarget = best;
+      else {
+        const o = offers.find((of) => !of.locked && state.money >= of.price);
+        if (o) arrowTarget = o.pos;
+      }
+    }
+    if (arrowTarget && arrowTarget.distanceTo(p) < 1.0) arrowTarget = null;
+  }
+  arrow.visible = !!arrowTarget;
+  if (arrowTarget) arrow.position.set(arrowTarget.x, 1.5 + Math.sin(t * 5) * 0.18, arrowTarget.z);
+}
+
+// ================================================================ Ikoner over verden hver frame
+const serveBadge = makeBadge('🔑', '#2fb67c');
+function updateBadges() {
+  // Skranken
+  if (state.receptionists < MAX_RECEPTIONISTS) {
+    const sp = serveZonePos();
+    serveBadge.style.display = '';
+    placeEl(serveBadge, sp.x, 1.9, sp.z + 0.6);
+    setBadge(serveBadge, activeZone?.kind === 'serve' ? zoneProgress : 0, queue.length ? '#2fb67c' : '#9aa3a8');
+  } else serveBadge.style.display = 'none';
+
+  // Pengebunken
+  if (state.pile > 0) {
+    pileBadge.style.display = '';
+    placeEl(pileBadge, PILE.x, 1.6, PILE.z);
+    setBadge(pileBadge, activeZone?.kind === 'pile' ? zoneProgress : 0);
+  } else pileBadge.style.display = 'none';
+
+  // Værelser og faciliteter
+  const over = overloaded();
+  state.slots.forEach((s, i) => {
+    const rt = roomRuntime[i];
+    const info = slotInfo(i);
+    if (s.type === 'room') {
+      for (const t of TASKS) {
+        const b = rt.badges[t.key];
+        const w = s.wear[t.key];
+        if (w < 0.2) { b.style.display = 'none'; continue; }
+        const tp = taskPos(i, t.key);
+        placeEl(b, tp.x, 1.4, tp.z);
+        const active = activeZone?.id === `task-${i}-${t.key}`;
+        setBadge(b, active ? zoneProgress : 0, wearColor(w));
+      }
+      if (rt.occupied?.state === 'inRoom') { rt.sleep.style.display = ''; placeEl(rt.sleep, info.cx + info.side * 0.6, 1.6, info.cz - 0.4); }
+      else rt.sleep.style.display = 'none';
+    } else if (rt.angry) {
+      if (over.includes(s.type)) { rt.angry.style.display = ''; placeEl(rt.angry, info.cx, 1.8, info.cz); }
+      else rt.angry.style.display = 'none';
+    }
+  });
+}
+
+// ================================================================ Kamera
+const camTarget = new THREE.Vector3();
+function updateCamera(dt, snap = false) {
+  const p = player.mesh.position;
+  camTarget.lerp(p, snap ? 1 : Math.min(1, dt * 5));
+  camera.position.copy(camTarget).add(CAM_OFFSET);
+  camera.lookAt(camTarget.x, 0, camTarget.z - 1.2);
+  sun.position.set(camTarget.x + 6, 14, camTarget.z + 6);
+  sun.target.position.set(camTarget.x, 0, camTarget.z);
+}
+
+// ================================================================ Start
+const clock = new THREE.Clock();
+load();
+offers = computeOffers();
+buildWorld();
+syncRoomRuntime();
+syncOfferMeshes();
+updateRoomDirt();
+refreshPile();
+for (let n = 0; n < state.receptionists; n++) spawnStaff('receptionist', n);
+for (let n = 0; n < state.cleaners; n++) spawnStaff('cleaner', n);
+updateHud();
+updateCamera(0, true);
+toast('Velkommen til Hotel Moltenow! 🏨 Gå hen til skranken og tag imod gæsterne.', 4.5);
+
+let saveTimer = 0;
+let offerTimer = 0;
+const SPEED = Number(new URLSearchParams(location.search).get('speed')) || 1;
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()) * SPEED;
+  const t = clock.elapsedTime;
+
+  updatePlayer(dt);
+  updateZones(dt);
+  updateGuests(dt);
+  updateStaff(dt);
+  updateCats(dt, t);
+  updateSparkles(dt);
+  updateArrow(dt, t);
+  updateCamera(dt);
+
+  offerTimer -= dt;
+  if (offerTimer <= 0) {
+    offerTimer = 0.5;
+    // Låste tilbud kan blive låst op (fx flere rengøringsfolk)
+    const fresh = computeOffers();
+    if (fresh.map((o) => o.id + o.locked).join() !== offers.map((o) => o.id + o.locked).join()) {
+      offers = fresh;
+      buildWorld();
+      syncOfferMeshes();
+      updateRoomDirt();
+    }
+  }
+  updateOfferMeshes(dt);
+  updateBadges();
+
+  if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) toastEl.classList.remove('show'); }
+  saveTimer += dt;
+  if (saveTimer > 3) { saveTimer = 0; save(); }
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+// Til test i browseren
+window.__game = { get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
