@@ -705,7 +705,9 @@ function playerCanStep(x, z) {
   const cur = player.mesh.position;
   const here = areaOf(cur);
   for (const d of doorRects) {
-    if (!isOccupied(d.i) || (here.kind === 'slot' && here.i === d.i)) continue;
+    // Spærret både når gæsten er derinde og når en gæst er på vej derind
+    const guest = roomRuntime[d.i]?.occupied;
+    if (!guest || (here.kind === 'slot' && here.i === d.i)) continue;
     if (inRect(d.rect, cur.x, cur.z)) {
       // Står allerede i døråbningen: må gå ud, men ikke ind i værelset
       const to = areaOf(V(x, z));
@@ -713,7 +715,8 @@ function playerCanStep(x, z) {
       continue;
     }
     if (inRect(d.rect, x, z)) {
-      toast('Værelset er optaget – der er en gæst derinde 💤', 2, 'occupied', 4);
+      if (isOccupied(d.i)) toast('Værelset er optaget – der er en gæst derinde 💤', 2, 'occupied', 4);
+      else toast('En gæst er på vej til værelset 🧳', 2, 'reserved', 4);
       return false;
     }
   }
