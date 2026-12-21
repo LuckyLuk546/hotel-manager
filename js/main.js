@@ -44,7 +44,7 @@ const PRICES = {
   spa: (n) => 2500 * Math.pow(2, n),
   therapy: () => 10000,
 };
-const UNLOCK = { receptionist: 2, cleaner: 1, bathroom: 2, gym: 8, canteen: 12, spa: 16, therapy: 25 };
+const UNLOCK = { receptionist: 2, cleaner: 1, bathroom: 2, gym: 3, canteen: 4, spa: 5, therapy: 6 };   // hvert nyt værelse låser en ny facilitet op
 const CAPACITY = { bathroom: 4, gym: 10, canteen: 10, spa: 8 };
 const MAX_RECEPTIONISTS = 3;
 
@@ -1721,7 +1721,10 @@ function computeOffers() {
     const info = slotInfo(i);
     list.push(Object.assign(makeOffer(`room-${i}`, V(info.ox + info.side * 0.55, info.cz + 1.4), '🛏️', 'Værelse', PRICES.room(rooms), () => {
       setSlot(i, { type: 'room', wear: { vac: 0, spray: 0, bed: 0, trash: 0 } });
-      toast('Nyt værelse bygget! 🛏️', 2);
+      const r = roomsOwned();
+      const NAMES = { bathroom: 'Badeværelse 🚽', gym: 'Fitness 🏋️', canteen: 'Kantine 🍽️', spa: 'Badeområde 🏊', therapy: 'Dyreterapi 🐾' };
+      const nu = Object.keys(NAMES).find((k) => UNLOCK[k] === r);
+      toast(nu ? `Nyt værelse bygget! 🛏️ Ny facilitet låst op: ${NAMES[nu]}` : 'Nyt værelse bygget! 🛏️', nu ? 3.5 : 2);
     }), { slot: i }));
   }
   // Faciliteter
