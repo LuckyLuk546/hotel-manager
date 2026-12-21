@@ -2272,7 +2272,7 @@ function updateBadges() {
         const guestAtDoor = gst && gst.mesh.visible && gst.mesh.position.distanceTo(V(door.cx, door.cz)) < 1.5;
         door.wantClosed = (occ && !guestAtDoor) || !!window.__forceDoors;
       }
-      if (occ) { rt.sleep.style.display = ''; placeEl(rt.sleep, info.ox + info.side * (CORR + 0.1), 1.5, info.cz + 1.4); }
+      if (occ) { rt.sleep.style.display = ''; placeEl(rt.sleep, info.cx, 1.6, info.cz); }
       else rt.sleep.style.display = 'none';
     } else if (rt.angry) {
       if (over.includes(s.type)) { rt.angry.style.display = ''; placeEl(rt.angry, info.cx, 1.8, info.cz); }
