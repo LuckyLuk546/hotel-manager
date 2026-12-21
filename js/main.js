@@ -902,7 +902,24 @@ function setWearBadge(d, w, progress, locked, color) {
 }
 const DIRTY = 0.03;   // over dette skal opgaven gøres, før næste gæst kan komme ind
 const wearColor = (w) => (w < 0.35 ? '#2fb67c' : w < 0.75 ? '#f2a22c' : '#e3463c');
-const maxWear = (slot) => Math.max(...TASKS.map((t) => slot.wear[t.key]));
+// Vedligeholdelse af faciliteter
+const FAC_TASKS = {
+  bathroom: [{ key: 'towel', icon: '🧺', name: 'Håndklæder' }, { key: 'paper', icon: '🧻', name: 'Toiletpapir' }],
+  gym: [{ key: 'sweat', icon: '💦', name: 'Tør sved af' }, { key: 'gymclean', icon: '🧹', name: 'Rengøring' }],
+  canteen: [{ key: 'dishes', icon: '🍽️', name: 'Ryd op' }, { key: 'wipe', icon: '🧽', name: 'Tør borde af' }],
+};
+const tasksOf = (slot) => (slot?.type === 'room' ? TASKS : FAC_TASKS[slot?.type] || []);
+function ensureWear(slot) {
+  slot.wear = slot.wear || {};
+  for (const t of tasksOf(slot)) if (typeof slot.wear[t.key] !== 'number') slot.wear[t.key] = 0;
+}
+const maxWear = (slot) => Math.max(0, ...tasksOf(slot).map((t) => slot.wear[t.key] || 0));
+// Rengøringsdamernes prioritet: beskidte værelser først, men røde faciliteter går foran grønne værelser
+function cleanPriority(slot) {
+  const w = maxWear(slot);
+  if (slot.type === 'room') return w >= 0.35 ? 4 : 2;
+  return w >= 0.75 ? 3 : 1;
+}
 
 // ================================================================ Toast
 const toastEl = document.getElementById('toast');
@@ -1575,7 +1592,17 @@ function updateVisit(g, dt) {
     const sp = facSpots(g.fac)[g.spotIdx];
     if (sp && (sp[3] || sp[4])) turnTowards(g.mesh, sp[3], sp[4], dt);
     g.useTime -= dt;
-    if (g.useTime <= 0) { g.tips = (g.tips || 0) + 3; backToRoom(g); }   // drikkepenge for en god oplevelse
+    if (g.useTime <= 0) {
+      const fs = state.slots[g.fac];
+      const tl = tasksOf(fs);
+      if (tl.length) {
+        // Beskidt facilitet (rød): gæsten bliver sur og giver ingen drikkepenge
+        if (maxWear(fs) >= 0.75) g.unhappy = true;
+        else g.tips = (g.tips || 0) + 3;
+        for (const t of tl) fs.wear[t.key] = Math.min(1, (fs.wear[t.key] || 0) + 0.03 + Math.random() * 0.06);
+      } else g.tips = (g.tips || 0) + 3;   // drikkepenge for en god oplevelse
+      backToRoom(g);
+    }
     return false;
   }
   if (g.state === 'backToRoom') {
@@ -1613,10 +1640,9 @@ function syncRoomRuntime() {
     if (!built(s)) return;
     if (!roomRuntime[i]) roomRuntime[i] = { occupied: null, badges: {}, sleep: null, angry: null };
     const rt = roomRuntime[i];
-    if (s.type === 'room') {
-      for (const t of TASKS) if (!rt.badges[t.key]) rt.badges[t.key] = makeBadge(t.icon);
-      if (!rt.sleep) rt.sleep = el('tag', '💤 Optaget');
-    }
+    ensureWear(s);
+    for (const t of tasksOf(s)) if (!rt.badges[t.key]) rt.badges[t.key] = makeBadge(t.icon);
+    if (s.type === 'room' && !rt.sleep) rt.sleep = el('tag', '💤 Optaget');
   });
 }
 
@@ -1627,6 +1653,12 @@ function taskPos(i, key) {
     case 'vac': return V(cx - side * 0.45, cz + 1.5);
     case 'spray': return V(cx - side * 1.35, cz + 0.25);
     case 'trash': return V(cx - side * 1.5, cz - 1.75);
+    case 'towel': return V(cx - side * 0.35, cz - 1.45);
+    case 'paper': return V(cx + side * 0.95, cz - 0.4);
+    case 'sweat': return V(cx + side * 1.0, cz - 0.45);
+    case 'gymclean': return V(cx - side * 0.7, cz + 0.9);
+    case 'dishes': return V(cx - side * 0.4, cz - 1.6);
+    case 'wipe': return V(cx - side * 0.4, cz + 0.2);
   }
 }
 
@@ -1645,8 +1677,7 @@ function playerZones() {
   if (state.receptionists < MAX_RECEPTIONISTS) zones.push({ id: 'serve', pos: serveZonePos(), r: 0.6, kind: 'serve' });
   if (state.pile > 0) zones.push({ id: 'pile', pos: PILE, r: 0.95, kind: 'pile' });
   state.slots.forEach((s, i) => {
-    if (s.type !== 'room') return;
-    for (const t of TASKS) {
+    for (const t of tasksOf(s)) {
       const id = `task-${i}-${t.key}`;
       if (s.wear[t.key] >= DIRTY || (activeZone && activeZone.id === id)) zones.push({ id, pos: taskPos(i, t.key), r: 0.65, kind: 'task', i, key: t.key });
     }
@@ -2234,7 +2265,7 @@ function takenByOther(s, i) {
 }
 function findCleaningJob(s) {
   const pos = s.mesh.position;
-  const openTasks = (i) => TASKS.filter((t) => state.slots[i].wear[t.key] >= DIRTY
+  const openTasks = (i) => tasksOf(state.slots[i]).filter((t) => state.slots[i].wear[t.key] >= DIRTY
     && !roomRuntime[i].cleaner?.[t.key]
     && !(activeZone && activeZone.id === `task-${i}-${t.key}`));
   const nearestTask = (i) => {
@@ -2245,17 +2276,19 @@ function findCleaningJob(s) {
     }
     return best;
   };
-  const usable = (i) => state.slots[i]?.type === 'room' && !isOccupied(i) && openTasks(i).length > 0;
+  const usable = (i) => tasksOf(state.slots[i]).length > 0 && !isOccupied(i) && openTasks(i).length > 0;
 
-  if (s.room != null && usable(s.room) && !takenByOther(s, s.room)) return { i: s.room, key: nearestTask(s.room) };
-
-  let bestRoom = null, bestScore = 1e9;
+  // Find det vigtigste (og derefter nærmeste) sted
+  let bestRoom = null, bestScore = 1e9, bestPri = -1;
   state.slots.forEach((slot, i) => {
     if (!usable(i)) return;
     if (takenByOther(s, i)) return;
+    const pri = cleanPriority(slot);
     const score = slotInfo(i).center.distanceTo(pos);
-    if (score < bestScore) { bestScore = score; bestRoom = i; }
+    if (pri > bestPri || (pri === bestPri && score < bestScore)) { bestPri = pri; bestScore = score; bestRoom = i; }
   });
+  // Gør det nuværende sted færdigt, medmindre noget vigtigere venter
+  if (s.room != null && usable(s.room) && !takenByOther(s, s.room) && cleanPriority(state.slots[s.room]) >= bestPri) return { i: s.room, key: nearestTask(s.room) };
   s.room = bestRoom;
   return bestRoom === null ? null : { i: bestRoom, key: nearestTask(bestRoom) };
 }
@@ -2409,12 +2442,13 @@ function updateBadges() {
     if (!built(s)) return;
     const rt = roomRuntime[i];
     const info = slotInfo(i);
-    if (s.type === 'room') {
+    const tl = tasksOf(s);
+    if (tl.length) {
       // Uden rengøringspersonale: alle opgaver vises. Med personale: kun ét samlet ikon,
-      // medmindre spilleren selv står inde på værelset.
+      // medmindre spilleren selv står inde i rummet.
       const detailed = state.cleaners === 0 || (here.kind === 'slot' && here.i === i);
       let sum = 0, any = false;
-      for (const t of TASKS) {
+      for (const t of tl) {
         const b = rt.badges[t.key];
         const w = s.wear[t.key];
         sum += w;
@@ -2428,10 +2462,12 @@ function updateBadges() {
       if (!rt.summary) rt.summary = makeBadge('🧹');
       if (detailed || !any) hideEl(rt.summary);
       else {
-        const avg = sum / TASKS.length;
+        const avg = sum / tl.length;
         placeEl(rt.summary, info.cx, 1.25, info.cz + 0.9);
         setWearBadge(rt.summary, avg, 0, isOccupied(i), blendWearColor(avg));
       }
+    }
+    if (s.type === 'room') {
       const occ = isOccupied(i);
       const tv = roomTvs.get(i);
       if (tv) {
