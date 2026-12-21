@@ -1357,9 +1357,8 @@ const catEnv = {
   onMeow(c) {
     if (clock.elapsedTime - lastMeow < 45) return;   // højst én miav pr. 45 sek. i alt
     lastMeow = clock.elapsedTime;
-    sound.meow(c.name);
     if (!c.bubble) c.bubble = el('bubble wide');
-    c.bubble.textContent = `🐱 ${c.name}: Miav!`;
+    c.bubble.textContent = `🐱 ${c.name}: Meow!`;
     c.bubbleTime = 2.2;
   },
 };
@@ -1387,7 +1386,7 @@ scene.add(arrow);
 let arrowTarget = null, arrowTimer = 0, arrowOk = true;
 const arrowGreen = new THREE.MeshLambertMaterial({ color: '#2fd14a', emissive: '#1a7a2a', emissiveIntensity: 0.35 });
 const arrowGrey = new THREE.MeshLambertMaterial({ color: '#a5a5a5', emissive: '#555555', emissiveIntensity: 0.2 });
-arrow.traverse((m) => { if (m.isMesh) m.material = arrowGreen; });
+arrow.traverse((m) => { if (m.isMesh && !m.userData.outline) m.material = arrowGreen; });
 
 // Pilen viser det mest kritiske sted. Grøn = det kan gøres nu. Grå = ikke penge nok endnu.
 function pickArrowTarget() {
@@ -1448,12 +1447,12 @@ function updateArrow(dt, t) {
     arrowTarget = r ? r[0] : null;
     arrowOk = r ? r[1] : true;
     if (arrowTarget && arrowTarget.distanceTo(player.mesh.position) < 0.9) arrowTarget = null;
-    arrow.traverse((m) => { if (m.isMesh) m.material = arrowOk ? arrowGreen : arrowGrey; });
+    arrow.traverse((m) => { if (m.isMesh && !m.userData.outline) m.material = arrowOk ? arrowGreen : arrowGrey; });
   }
   arrow.visible = !!arrowTarget;
   if (arrowTarget) {
-    arrow.position.set(arrowTarget.x, 1.5 + Math.abs(Math.sin(t * 4)) * 0.35, arrowTarget.z);
-    arrow.rotation.y = t * 1.5;
+    arrow.position.set(arrowTarget.x, 2.5 + Math.abs(Math.sin(t * 4)) * 0.35, arrowTarget.z);
+    arrow.rotation.set(-0.55, Math.sin(t * 2) * 0.45, 0);
   }
 }
 

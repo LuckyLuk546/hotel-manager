@@ -330,14 +330,36 @@ export function makeMoneyStack(count) {
   return g;
 }
 
+// Flad 2D-pil (peger nedad) der er trukket ud i 3D, med hvid kant
 export function makeArrow() {
   const g = new THREE.Group();
-  const head = mesh(new THREE.ConeGeometry(0.32, 0.45, 16), '#2fd14a', false);
-  head.rotation.x = Math.PI;
-  head.position.y = 0.22;
-  const shaft = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.45, 12), '#2fd14a', false);
-  shaft.position.y = 0.66;
-  g.add(head, shaft);
+  const shape = (k) => {
+    const sh = new THREE.Shape();
+    const hw = 0.38 * k, sw = 0.15 * k, hh = 0.42 * k, top = 0.5 * k;
+    sh.moveTo(0, -hh + (1 - k) * 0.25);   // spids
+    sh.lineTo(hw, 0);
+    sh.lineTo(sw, 0);
+    sh.lineTo(sw, top);
+    sh.lineTo(-sw, top);
+    sh.lineTo(-sw, 0);
+    sh.lineTo(-hw, 0);
+    sh.closePath();
+    return sh;
+  };
+  const extrude = (k, depth, color, z) => {
+    const geo = new THREE.ExtrudeGeometry(shape(k), { depth, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 3 });
+    geo.translate(0, 0, -depth / 2 + z);
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+    m.castShadow = false;
+    return m;
+  };
+  const outline = extrude(1.18, 0.08, '#ffffff', 0);
+  outline.userData.outline = true;
+  outline.position.y = 0.02;
+  const front = extrude(1, 0.16, '#2fd14a', 0);
+  g.add(outline, front);
+  // Løft så spidsen er nederst ved y=0
+  g.children.forEach((c) => { c.position.y += 0.42; });
   return g;
 }
 
