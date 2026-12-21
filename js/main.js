@@ -42,7 +42,7 @@ const PRICES = {
   spa: (n) => 2500 * Math.pow(2, n),
   therapy: () => 10000,
 };
-const UNLOCK = { receptionist: 2, cleaner: 3, bathroom: 2, gym: 8, canteen: 12, spa: 16, therapy: 25 };
+const UNLOCK = { receptionist: 2, cleaner: 1, bathroom: 2, gym: 8, canteen: 12, spa: 16, therapy: 25 };
 const CAPACITY = { bathroom: 4, gym: 10, canteen: 10, spa: 8 };
 const MAX_RECEPTIONISTS = 3;
 
@@ -1430,13 +1430,13 @@ function computeOffers() {
     }, locked, `Ved ${UNLOCK.receptionist} værelser`));
   }
   {
-    const max = Math.floor(rooms / 3);
+    const max = rooms;   // én rengøringsdame pr. værelse
     const locked = state.cleaners >= max;
     list.push(makeOffer(`clean-${state.cleaners}${locked ? '-l' + max : ''}`, V(-3.0, 4.8), '🧹', 'Rengøring', PRICES.cleaner(), () => {
       state.cleaners++;
       spawnStaff('cleaner', state.cleaners - 1);
       toast('Rengøringspersonale ansat! 🧹', 2);
-    }, locked, `Ved ${(max + 1) * 3} værelser`));
+    }, locked, `Ved ${max + 1} værelser`));
   }
   return list;
 }
