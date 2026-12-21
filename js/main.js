@@ -292,6 +292,12 @@ function doorPosts(x, z) {
 
 function buildWorld() {
   scene.remove(world);
+  // Frigiv den gamle verdens grafikhukommelse (ellers vokser den ved hvert køb)
+  world.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    const m = o.material;
+    if (m && !Array.isArray(m) && m.map) m.map.dispose();
+  });
   world = new THREE.Group();
   scene.add(world);
   walkRects = [];

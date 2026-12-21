@@ -1098,57 +1098,51 @@ export function makeRestroomSign(symbol, color) {
 }
 
 // Flisegulv (tekstur)
-let tileTex = null;
 export function makeTileFloor(w, d) {
-  if (!tileTex) {
-    const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    const ctx = c.getContext('2d');
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
-      ctx.fillStyle = (i + j) % 2 ? '#e9f4fa' : '#cfe7f3';
-      ctx.fillRect(i * 32, j * 32, 32, 32);
-    }
-    ctx.strokeStyle = '#b5cfdc'; ctx.lineWidth = 2;
-    for (let k = 0; k <= 4; k++) {
-      ctx.beginPath(); ctx.moveTo(k * 32, 0); ctx.lineTo(k * 32, 128); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, k * 32); ctx.lineTo(128, k * 32); ctx.stroke();
-    }
-    tileTex = new THREE.CanvasTexture(c);
-    tileTex.colorSpace = THREE.SRGBColorSpace;
-    tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
-    tileTex.repeat.set(4, 4);
+  // Fliser bygget af geometri (ingen tekstur), så de altid vises korrekt på telefonen
+  const g = new THREE.Group();
+  const grout = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat('#b5cfdc'));
+  grout.rotation.x = -Math.PI / 2;
+  grout.receiveShadow = true;
+  g.add(grout);
+  const n = 8, sw = w / n, sd = d / n;
+  const light = [], dark = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const t = new THREE.PlaneGeometry(sw - 0.03, sd - 0.03);
+    t.rotateX(-Math.PI / 2);
+    t.translate(-w / 2 + sw * (i + 0.5), 0.002, -d / 2 + sd * (j + 0.5));
+    ((i + j) % 2 ? light : dark).push(t);
   }
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({ map: tileTex }));
-  m.rotation.x = -Math.PI / 2;
-  m.receiveShadow = true;
-  return m;
+  for (const [list, col] of [[light, '#e9f4fa'], [dark, '#cfe7f3']]) {
+    const m = new THREE.Mesh(mergeGeometries(list, false), mat(col));
+    m.receiveShadow = true;
+    g.add(m);
+  }
+  return g;
 }
 
 // ---------------------------------------------------------------- Fitness
 export function makeGymFloor(w, d) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const ctx = c.getContext('2d');
-  // Gummifliser i to grå toner med små prikker
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
-    ctx.fillStyle = (i + j) % 2 ? '#4a4f5c' : '#535866';
-    ctx.fillRect(i * 64, j * 64, 64, 64);
+  // Gummifliser bygget af geometri (ingen tekstur)
+  const g = new THREE.Group();
+  const grout = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat('#3b3f4a'));
+  grout.rotation.x = -Math.PI / 2;
+  grout.receiveShadow = true;
+  g.add(grout);
+  const n = 8, sw = w / n, sd = d / n;
+  const a = [], b = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const t = new THREE.PlaneGeometry(sw - 0.025, sd - 0.025);
+    t.rotateX(-Math.PI / 2);
+    t.translate(-w / 2 + sw * (i + 0.5), 0.002, -d / 2 + sd * (j + 0.5));
+    ((i + j) % 2 ? a : b).push(t);
   }
-  ctx.fillStyle = 'rgba(255,255,255,0.07)';
-  for (let k = 0; k < 500; k++) ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  ctx.strokeStyle = '#3b3f4a'; ctx.lineWidth = 2;
-  for (let k = 0; k <= 4; k++) {
-    ctx.beginPath(); ctx.moveTo(k * 64, 0); ctx.lineTo(k * 64, 256); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, k * 64); ctx.lineTo(256, k * 64); ctx.stroke();
+  for (const [list, col] of [[a, '#4a4f5c'], [b, '#535866']]) {
+    const m = new THREE.Mesh(mergeGeometries(list, false), mat(col));
+    m.receiveShadow = true;
+    g.add(m);
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({ map: tex }));
-  m.rotation.x = -Math.PI / 2;
-  m.receiveShadow = true;
-  return m;
+  return g;
 }
 
 export function makeGymMirror(w) {
