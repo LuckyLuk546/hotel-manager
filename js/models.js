@@ -314,10 +314,10 @@ export function animatePerson(p, dt, moving) {
   // Hestehalen svinger
   if (u.hair && u.hair.pony.length) {
     u.idle = (u.idle || 0) + dt;
-    const sway = moving ? Math.sin(u.phase) * 0.35 : Math.sin(u.idle * 1.8) * 0.06;
-    const bounce = moving ? Math.abs(Math.cos(u.phase)) * 0.25 : 0;
+    const sway = moving ? Math.sin(u.phase) * 0.08 : Math.sin(u.idle * 1.8) * 0.02;
+    const bounce = moving ? Math.abs(Math.cos(u.phase)) * 0.06 : 0;
     u.hair.pony.forEach((seg, i) => {
-      seg.rotation.z = sway * (0.4 + i * 0.25);
+      seg.rotation.z = sway * (0.3 + i * 0.12);
       seg.rotation.x = (i === 0 ? 1.1 + bounce : -0.2 - bounce * 0.3);
     });
   }
