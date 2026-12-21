@@ -67,32 +67,44 @@
 
   <div id="boot" style="position:fixed;inset:0;display:none;place-items:center;background:#86cf5a;z-index:50;font:800 18px -apple-system,sans-serif;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3);text-align:center;padding:20px"></div>
   <script>
-    // Opstarts-vagt: hvis spillet ikke kommer i gang (fx fordi GitHub er midt i at
-    // udgive en ny version), genindlæses siden automatisk uden cache.
+    // Opstarts-vagt: reagerer KUN på fejl fra spillets egne filer (ikke fra fx
+    // Messengers indbyggede browser), og viser fejlen, så den kan rettes.
     (function () {
-      var failed = false;
-      function recover() {
-        if (failed || window.__gameStarted) return;
-        failed = true;
+      var shown = false;
+      function ours(file, stack) {
+        var t = (file || '') + ' ' + (stack || '');
+        return t.indexOf(location.host) >= 0 && (t.indexOf('/js/') >= 0 || t.indexOf('/lib/') >= 0);
+      }
+      function show(msg, autoRetry) {
+        if (shown || window.__gameStarted) return;
+        shown = true;
         var n = 0;
         try { n = Number(sessionStorage.getItem('hm-boot-retries') || 0); } catch (e) {}
         var boot = document.getElementById('boot');
         boot.style.display = 'grid';
-        if (n < 4) {
-          boot.innerHTML = '🏨<br>Henter nyeste version…';
+        var btn = '<br><br><button onclick="sessionStorage.removeItem(\'hm-boot-retries\');location.replace(location.pathname+\'?r=\'+Date.now())" style="font:800 17px -apple-system,sans-serif;padding:12px 20px;border:0;border-radius:12px;background:#ffb347">Prøv igen</button>';
+        var detail = msg ? '<div style="margin-top:14px;font:600 12px -apple-system,sans-serif;opacity:.85;max-width:90vw;word-break:break-word">' + String(msg).replace(/</g, '&lt;') + '</div>' : '';
+        if (autoRetry && n < 2) {
+          boot.innerHTML = '🏨<br>Henter nyeste version…' + detail;
           try { sessionStorage.setItem('hm-boot-retries', String(n + 1)); } catch (e) {}
-          setTimeout(function () {
-            var u = location.pathname + '?r=' + Date.now();
-            if (window.caches) caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).finally(function () { location.replace(u); });
-            else location.replace(u);
-          }, 1500 + n * 1500);
+          setTimeout(function () { location.replace(location.pathname + '?r=' + Date.now()); }, 2000);
         } else {
-          boot.innerHTML = '🏨<br>Spillet kunne ikke starte.<br><br><button onclick="sessionStorage.removeItem(\'hm-boot-retries\');location.replace(location.pathname+\'?r=\'+Date.now())" style="font:800 17px -apple-system,sans-serif;padding:12px 20px;border:0;border-radius:12px;background:#ffb347">Prøv igen</button>';
+          boot.innerHTML = '🏨<br>Spillet kunne ikke starte.' + detail + btn;
         }
       }
-      window.addEventListener('error', function () { if (!window.__gameStarted) setTimeout(recover, 300); });
-      window.addEventListener('unhandledrejection', function () { if (!window.__gameStarted) setTimeout(recover, 300); });
-      setTimeout(recover, 9000);
+      window.addEventListener('error', function (e) {
+        if (window.__gameStarted) return;
+        if (!ours(e.filename, e.error && e.error.stack)) return;
+        show(e.message + ' (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')', true);
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        if (window.__gameStarted) return;
+        var r = e.reason || {};
+        if (!ours('', r.stack)) return;
+        show(r.message || String(r), true);
+      });
+      // Meget lang ventetid – og ingen automatisk genindlæsning, kun en knap
+      setTimeout(function () { show('Det tager længere tid end normalt at indlæse.', false); }, 40000);
     })();
   </script>
   <script type="module" src="js/main.js"></script>
