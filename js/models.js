@@ -657,6 +657,7 @@ export function makeRug(w, d, colors = ['#e9d3a8', '#c65a4a', '#3f6fb5']) {
 // Rengøringsvogn (front mod +z, håndtag bagpå mod -z)
 export function makeCleaningCart() {
   const g = new THREE.Group();
+  const wheels = [];
   const frameC = '#8a93a3';
   const shelfC = '#e4e8ee';
   for (const y of [0.16, 0.44, 0.74]) {
@@ -667,9 +668,13 @@ export function makeCleaningCart() {
   for (const [x, z] of [[-0.21, -0.34], [0.21, -0.34], [-0.21, 0.34], [0.21, 0.34]]) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.74, 8), mat(frameC));
     post.position.set(x, 0.44, z);
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12), mat('#2a2a2a'));
-    wheel.rotation.z = Math.PI / 2;
+    const wheel = new THREE.Group();
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12), mat('#2a2a2a'));
+    tire.rotation.z = Math.PI / 2;
+    const hubcap = rbox(0.045, 0.02, 0.06, '#c8ccd4', 0.008);
+    wheel.add(tire, hubcap);
     wheel.position.set(x, 0.05, z);
+    wheels.push(wheel);
     g.add(post, wheel);
   }
   // Håndtag
@@ -714,6 +719,7 @@ export function makeCleaningCart() {
   ring.rotation.x = Math.PI / 2;
   ring.position.set(0, 0.66, 0.5);
   g.add(bag, ring);
-  g.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.userData.wheels = wheels;
   return g;
 }

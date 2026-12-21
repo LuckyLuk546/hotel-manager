@@ -346,8 +346,15 @@ function buildSlot(i, slot, info) {
   walkRects.push({ x0: Math.min(wx - 0.6, wx + 0.6), x1: Math.max(wx - 0.6, wx + 0.6), z0: doorZ - 0.5, z1: doorZ + 0.5 });
 
   if (slot.type === 'room') {
+    // Døren hænger på et hængsel og svinger ind i værelset, når den åbnes
+    const hinge = new THREE.Group();
+    hinge.position.set(wx, 0, doorZ - 0.56);
     const door = rbox(0.12, 0.95, 1.12, '#c9772c', 0.03);
-    door.position.set(wx, 0.48, doorZ);
+    door.position.set(0, 0.48, 0.56);
+    hinge.add(door);
+    const handle = rbox(0.18, 0.04, 0.12, '#e2b13c', 0.015);
+    handle.position.set(0, 0.0, 0.42);
+    door.add(handle);
     const sign = rbox(0.04, 0.22, 0.4, '#e3463c', 0.02);
     sign.position.set(-side * 0.08, 0.2, 0);
     door.add(sign);
@@ -361,9 +368,10 @@ function buildSlot(i, slot, info) {
     flapPanel.position.y = -0.115;
     flap.add(flapPanel);
     door.add(flap);
-    door.visible = false;
-    world.add(door);
-    doorRects.push({ i, mesh: door, flap, cx: wx, cz: doorZ, rect: { x0: Math.min(wx - 0.6, wx + 0.6), x1: Math.max(wx - 0.6, wx + 0.6), z0: doorZ - 0.5, z1: doorZ + 0.5 } });
+    const openAngle = side * 1.62;
+    hinge.rotation.y = openAngle;
+    world.add(hinge);
+    doorRects.push({ i, mesh: door, hinge, openAngle, closed: false, flap, cx: wx, cz: doorZ, rect: { x0: Math.min(wx - 0.6, wx + 0.6), x1: Math.max(wx - 0.6, wx + 0.6), z0: doorZ - 0.5, z1: doorZ + 0.5 } });
     const bed = makeBed(['#f7b8c8', '#b9d7f7', '#c9efb5', '#f7e1a8'][i % 4]);
     bed.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
     bed.position.set(cx + side * 1.15, 0, cz - 0.6);
@@ -1565,42 +1573,38 @@ function spawnStaff(kind, n) {
   if (kind === 'cleaner') {
     st.cart = makeCleaningCart();
     st.cart.position.copy(cartHome(n));
+    st.cart.rotation.y = Math.PI;
+    st.cart.userData.mode = 'parked';
+    st.cart.userData.parkKey = 'home';
+    st.cart.userData.parkPos = cartHome(n);
     scene.add(st.cart);
   }
   staff.push(st);
 }
-function cleanerHome(n) { return V(-5.2 + (n % 2) * 0.9, 5.2 + Math.floor(n / 2) * 1.1); }
-function cartHome(n) { const h = cleanerHome(n); return V(h.x, h.z + 0.55); }
+function cleanerHome(n) { return V(-5.2 + (n % 2) * 0.9, 5.4 + Math.floor(n / 2) * 1.2); }
+function cartHome(n) { const h = cleanerHome(n); return V(h.x, h.z - CART_REACH + 0.0); }
 // Vognen parkeres i gangen lige ved siden af værelsesdøren
 function cartPark(i) { const info = slotInfo(i); return V(info.side * 1.0, info.cz + 2.25); }
 
-function updateCart(s, dt) {
+function updateCart(s, dt, moving) {
   const cart = s.cart;
-  const pos = s.mesh.position;
-  let target, rotY, pushing = false;
-  const here = areaOf(pos);
-  const room = s.target ? s.target.i : null;
-  const nearDoor = room != null && (
-    (here.kind === 'slot' && here.i === room) || pos.distanceTo(slotInfo(room).outer) < 0.9);
-  if (nearDoor) {
-    target = cartPark(room);
-    rotY = 0;
-  } else if (s.state === 'idle' && !s.path?.length && pos.distanceTo(cleanerHome(s.n)) < 0.4) {
-    target = cartHome(s.n);
-    rotY = 0;
-  } else {
-    // Hun skubber vognen foran sig
+  const c = cart.userData;
+  const before = cart.position.clone();
+  if (c.mode === 'push') {
     const a = s.mesh.rotation.y;
-    target = V(pos.x + Math.sin(a) * 0.62, pos.z + Math.cos(a) * 0.62);
-    rotY = a;
-    pushing = true;
+    const f = fwd(a);
+    cart.position.set(s.mesh.position.x + f.x * CART_REACH, 0, s.mesh.position.z + f.z * CART_REACH);
+    cart.rotation.y = a;
+  } else if (c.parkPos) {
+    cart.position.lerp(c.parkPos, Math.min(1, dt * 8));
+    let diff = Math.PI - cart.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    cart.rotation.y += diff * Math.min(1, dt * 8);
   }
-  cart.position.lerp(target, Math.min(1, dt * (pushing ? 14 : 6)));
-  let diff = rotY - cart.rotation.y;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  cart.rotation.y += diff * Math.min(1, dt * (pushing ? 14 : 6));
-  return pushing;
+  // Hjulene drejer og vognen rasler lidt, når den kører
+  const moved = before.distanceTo(cart.position);
+  for (const w of c.wheels) w.rotation.x += moved / 0.05;
 }
 
 function updateStaff(dt) {
@@ -1614,47 +1618,112 @@ function updateStaff(dt) {
         else s.timer = CFG.receptionistCheckIn * 0.5;
       }
     } else {
-      if (s.state === 'idle') {
-        s.timer -= dt;
-        if (s.timer <= 0) {
-          s.timer = 1;
-          const job = findCleaningJob(s);
-          if (job) {
-            s.target = job;
-            roomRuntime[job.i].cleaner = roomRuntime[job.i].cleaner || {};
-            roomRuntime[job.i].cleaner[job.key] = s;
-            s.state = 'walk';
-            s.path = getPath(s.mesh.position, taskPos(job.i, job.key));
-          } else if (s.mesh.position.distanceTo(cleanerHome(s.n)) > 0.3 && !s.path?.length) {
-            s.path = getPath(s.mesh.position, cleanerHome(s.n));
-          }
-        }
-        if (s.path?.length) moving = !followPath(s, dt, CFG.staffSpeed);
-      } else if (s.state === 'walk') {
-        moving = !followPath(s, dt, CFG.staffSpeed);
-        if (!moving) s.state = 'clean';
-      } else if (s.state === 'clean') {
-        const { i, key } = s.target;
-        const slot = state.slots[i];
-        if (isOccupied(i)) { /* vent */ } else {
-          slot.wear[key] = Math.max(0, slot.wear[key] - CFG.cleanerRate * dt);
-          spawnSparkle(taskPos(i, key), dt * 0.5);
-          updateRoomDirt();
-        }
-        if (slot.wear[key] <= 0) {
-          roomRuntime[i].cleaner[key] = null;
-          s.state = 'idle';
-          s.timer = 0.3;
+      moving = updateCleaner(s, dt);
+    }
+    animatePerson(s.mesh, dt, moving);
+    if (s.cart) {
+      updateCart(s, dt, moving);
+      if (s.cart.userData.mode === 'push') {
+        // Armene frem på håndtaget
+        s.mesh.userData.arms[0].rotation.x = -1.2;
+        s.mesh.userData.arms[1].rotation.x = -1.2;
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Rengøringsdame + vogn
+// Vognen er enten 'push' (hun skubber den) eller 'parked' (står på en plads).
+// Når hun skal et nyt sted hen, går hun først hen til vognens håndtag, tager fat
+// og skubber den hen til pladsen ved døren (eller hjem i lobbyen).
+const CART_REACH = 0.62;
+const fwd = (a) => V(Math.sin(a), Math.cos(a));
+function handlePoint(cart) {
+  const f = fwd(cart.rotation.y);
+  return V(cart.position.x - f.x * CART_REACH, cart.position.z - f.z * CART_REACH);
+}
+// Hvor hun skal stå for at vognen ender på pladsen (hun skubber mod -z, ind mod værelserne)
+const pushPointFor = (park) => V(park.x, park.z + CART_REACH);
+
+function cartGoTo(s, park, parkKey, next) {
+  const c = s.cart.userData;
+  if (c.mode === 'parked' && c.parkKey === parkKey) { next(); return; }
+  s.afterPark = next;
+  s.parkTarget = park;
+  s.parkKey = parkKey;
+  if (c.mode === 'parked') {
+    s.state = 'toCart';
+    s.path = getPath(s.mesh.position, handlePoint(s.cart));
+  } else {
+    s.state = 'pushCart';
+    s.path = getPath(s.mesh.position, pushPointFor(park));
+  }
+}
+
+function updateCleaner(s, dt) {
+  let moving = false;
+  if (s.state === 'idle') {
+    s.timer -= dt;
+    if (s.timer <= 0) {
+      s.timer = 1;
+      const job = findCleaningJob(s);
+      if (job) {
+        s.target = job;
+        roomRuntime[job.i].cleaner = roomRuntime[job.i].cleaner || {};
+        roomRuntime[job.i].cleaner[job.key] = s;
+        cartGoTo(s, cartPark(job.i), 'room' + job.i, () => {
+          s.state = 'walk';
+          s.path = getPath(s.mesh.position, taskPos(job.i, job.key));
+        });
+      } else {
+        const home = cleanerHome(s.n);
+        const c = s.cart.userData;
+        if (!(c.mode === 'parked' && c.parkKey === 'home') && s.mesh.position.distanceTo(home) > 0.3) {
+          cartGoTo(s, cartHome(s.n), 'home', () => { s.state = 'idle'; s.path = null; });
         }
       }
     }
-    animatePerson(s.mesh, dt, moving);
-    if (s.cart && updateCart(s, dt) && moving) {
-      // Armene frem på håndtaget
-      s.mesh.userData.arms[0].rotation.x = -1.2;
-      s.mesh.userData.arms[1].rotation.x = -1.2;
+  } else if (s.state === 'toCart') {
+    moving = !followPath(s, dt, CFG.staffSpeed);
+    if (!moving) {
+      // Tag fat i håndtaget
+      s.mesh.rotation.y = s.cart.rotation.y;
+      s.cart.userData.mode = 'push';
+      s.cart.userData.parkKey = null;
+      s.state = 'pushCart';
+      s.path = getPath(s.mesh.position, pushPointFor(s.parkTarget));
+    }
+  } else if (s.state === 'pushCart') {
+    moving = !followPath(s, dt, CFG.staffSpeed * 0.85);
+    if (!moving) {
+      // Drej mod pladsen og slip vognen der
+      s.mesh.rotation.y = Math.PI;
+      const c = s.cart.userData;
+      c.mode = 'parked';
+      c.parkKey = s.parkKey;
+      c.parkPos = s.parkTarget.clone();
+      const next = s.afterPark;
+      s.afterPark = null;
+      next();
+    }
+  } else if (s.state === 'walk') {
+    moving = !followPath(s, dt, CFG.staffSpeed);
+    if (!moving) s.state = 'clean';
+  } else if (s.state === 'clean') {
+    const { i, key } = s.target;
+    const slot = state.slots[i];
+    if (isOccupied(i)) { /* vent */ } else {
+      slot.wear[key] = Math.max(0, slot.wear[key] - CFG.cleanerRate * dt);
+      spawnSparkle(taskPos(i, key), dt * 0.5);
+      updateRoomDirt();
+    }
+    if (slot.wear[key] <= 0) {
+      roomRuntime[i].cleaner[key] = null;
+      s.state = 'idle';
+      s.timer = 0.3;
     }
   }
+  return moving;
 }
 
 // Rengøringspersonalet gør ét værelse færdigt ad gangen:
@@ -1851,7 +1920,12 @@ function updateBadges() {
         else tv.emissive.set('#000000');
       }
       const door = doorRects.find((d) => d.i === i);
-      if (door) door.mesh.visible = occ || !!window.__forceDoors;
+      if (door) {
+        // Lukket når gæsten er derinde – men åben når gæsten selv går ind eller ud
+        const gst = rt.occupied;
+        const guestAtDoor = gst && gst.mesh.visible && gst.mesh.position.distanceTo(V(door.cx, door.cz)) < 1.5;
+        door.wantClosed = (occ && !guestAtDoor) || !!window.__forceDoors;
+      }
       if (occ) { rt.sleep.style.display = ''; placeEl(rt.sleep, info.side * (CORR + 0.1), 1.5, info.cz + 1.4); }
       else rt.sleep.style.display = 'none';
     } else if (rt.angry) {
@@ -1913,7 +1987,11 @@ menuList.addEventListener('click', (e) => {
 function updateCatFlaps(dt) {
   for (const d of doorRects) {
     let target = 0;
-    if (d.mesh.visible) {
+    // Dør svinger op/i
+    const goal = d.wantClosed ? 0 : d.openAngle;
+    d.hinge.rotation.y += (goal - d.hinge.rotation.y) * Math.min(1, dt * 5);
+    d.closed = Math.abs(d.hinge.rotation.y) < 0.12;
+    if (d.closed) {
       for (const c of cats) {
         const p = c.mesh.position;
         if (Math.abs(p.x - d.cx) < 0.45 && Math.abs(p.z - d.cz) < 0.35) {
