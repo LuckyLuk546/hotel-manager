@@ -1340,7 +1340,7 @@ function computeOffers() {
   if (state.receptionists < MAX_RECEPTIONISTS) {
     const n = state.receptionists;
     const locked = rooms < UNLOCK.receptionist;
-    list.push(makeOffer(`recep-${n}${locked ? '-l' : ''}`, V(2.75, 9.9), '🛎️', 'Receptionist', PRICES.receptionist(n), () => {
+    list.push(makeOffer(`recep-${n}${locked ? '-l' : ''}`, V(3.0, 4.8), '🛎️', 'Receptionist', PRICES.receptionist(n), () => {
       state.receptionists++;
       spawnStaff('receptionist', state.receptionists - 1);
       toast('Receptionist ansat! Hun tager imod gæsterne.', 2.5);
@@ -1349,7 +1349,7 @@ function computeOffers() {
   {
     const max = Math.floor(rooms / 3);
     const locked = state.cleaners >= max;
-    list.push(makeOffer(`clean-${state.cleaners}${locked ? '-l' + max : ''}`, V(-2.75, 9.9), '🧹', 'Rengøring', PRICES.cleaner(), () => {
+    list.push(makeOffer(`clean-${state.cleaners}${locked ? '-l' + max : ''}`, V(-3.0, 4.8), '🧹', 'Rengøring', PRICES.cleaner(), () => {
       state.cleaners++;
       spawnStaff('cleaner', state.cleaners - 1);
       toast('Rengøringspersonale ansat! 🧹', 2);
@@ -1362,8 +1362,8 @@ function drawOffer(ctx, o) {
   const W = 256, H = 256;
   ctx.clearRect(0, 0, W, H);
   const affordable = state.money >= o.price && !o.locked;
-  // Baggrund
-  ctx.fillStyle = affordable ? 'rgba(255, 170, 60, 0.30)' : 'rgba(60, 40, 30, 0.20)';
+  // Baggrund (grå når låst)
+  ctx.fillStyle = o.locked ? 'rgba(120, 120, 120, 0.45)' : affordable ? 'rgba(255, 170, 60, 0.30)' : 'rgba(60, 40, 30, 0.20)';
   roundRect(ctx, 8, 8, W - 16, H - 16, 30);
   ctx.fill();
   // Fremdrift (fylder nedefra)
@@ -1377,7 +1377,7 @@ function drawOffer(ctx, o) {
     ctx.restore();
   }
   // Hjørnebeslag
-  ctx.strokeStyle = o.errorTime > 0 ? '#e3463c' : '#ffffff';
+  ctx.strokeStyle = o.errorTime > 0 ? '#e3463c' : o.locked ? '#bdbdbd' : '#ffffff';
   ctx.lineWidth = 10;
   ctx.lineCap = 'round';
   const L = 40, m = 14;
@@ -1393,7 +1393,7 @@ function drawOffer(ctx, o) {
   ctx.lineWidth = 7;
   ctx.strokeStyle = '#2b2b2b';
   ctx.strokeText(o.label, W / 2, 46);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = o.locked ? '#d0d0d0' : '#ffffff';
   ctx.fillText(o.label, W / 2, 46);
   // Ikon i hvid cirkel (fuld dækkevne, så emojien ikke bliver gennemsigtig)
   ctx.beginPath();
@@ -1407,6 +1407,26 @@ function drawOffer(ctx, o) {
   ctx.fillStyle = '#000000';
   ctx.font = '54px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
   ctx.fillText(o.errorTime > 0 ? '❌' : o.icon, W / 2, 121);
+  if (o.locked) {
+    // Gør ikonet gråt og sæt en stor lås på
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(W / 2, 118, 44, 0, Math.PI * 2);
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.fillStyle = '#808080';
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(W / 2 + 40, 150, 26, 0, Math.PI * 2);
+    ctx.fillStyle = '#555555';
+    ctx.fill();
+    ctx.fillStyle = '#000000';
+    ctx.font = '30px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+    ctx.fillText('🔒', W / 2 + 40, 152);
+  }
   // Pris
   if (o.locked) {
     ctx.font = '800 22px -apple-system, sans-serif';
