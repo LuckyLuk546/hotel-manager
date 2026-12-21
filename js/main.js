@@ -154,6 +154,18 @@ function levelFromXp(xp) { return 1 + Math.floor(Math.sqrt(xp / 12)); }
 function xpForLevel(l) { return 12 * (l - 1) * (l - 1); }
 const level = () => levelFromXp(xpTotal());
 
+// Hvor mange af hver facilitet hotellet må have.
+// Badeværelser: ubegrænset. Dyreterapi: 1. Fitness, kantine og badeområde:
+// 1 for 1–2 gange med værelser, 2 for 3–4 gange, 3 for et stort hotel (5+ gange).
+// Antal fulde gange med værelser (en gang = 14 værelser)
+const roomCorridors = () => Math.max(1, Math.ceil(roomsOwned() / SLOTS_PER_CORR));
+function maxFacility(type) {
+  if (type === 'bathroom') return Infinity;
+  if (type === 'therapy') return 1;
+  const c = roomCorridors();
+  return c <= 2 ? 1 : c <= 4 ? 2 : 3;
+}
+
 function overloaded() {
   const rooms = roomsOwned();
   const list = [];
@@ -165,7 +177,8 @@ function overloaded() {
   for (const t of ['bathroom', 'gym', 'canteen', 'spa']) {
     if (!list.includes(t) && facQueueOf(t) >= 2) list.push(t);
   }
-  return list;
+  // Man kan ikke bede om mere, end hotellet må have
+  return list.filter((t) => count(t) < maxFacility(t));
 }
 
 // ================================================================ Three.js opsætning
@@ -1844,7 +1857,7 @@ function computeOffers() {
     if (!prevBuilt) break;
     const have = count(f.type);
     prevBuilt = have > 0;
-    const needed = have === 0 || (!f.unique && overloaded().includes(f.type));
+    const needed = have < maxFacility(f.type) && (have === 0 || (!f.unique && overloaded().includes(f.type)));
     if (!needed) continue;
     const i = takeFree();
     const info = slotInfo(i);
