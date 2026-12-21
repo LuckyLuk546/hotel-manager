@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   mat, rbox, makePerson, animatePerson, makeSafe, makeBed, makePlant,
   makeBucket, makeToilet, makeTreadmill, makeDumbbellRack, makeMoneyStack, makeArrow,
+  makeWardrobe, makeMirror, makeTvSet,
 } from './models.js';
 import { sound } from './sound.js';
 import { Cat } from './cats.js';
@@ -187,6 +188,7 @@ let plantSpots = [];
 let facilityAnims = [];
 let blockRects = [];
 const roomFloors = new Map(); // slot-index -> mesh
+const roomTvs = new Map();    // slot-index -> skærm-materiale
 
 function floor(x0, x1, z0, z1, color, y = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.06, z1 - z0), mat(color));
@@ -249,6 +251,7 @@ function buildWorld() {
   plantSpots = [];
   doorRects = [];
   roomFloors.clear();
+  roomTvs.clear();
 
   const nSlots = state.slots.length + offers.filter((o) => o.slot != null).length;
   const rows = Math.max(1, Math.ceil(Math.max(nSlots, 1) / 2));
@@ -376,6 +379,21 @@ function buildSlot(i, slot, info) {
     plant.position.set(cx + side * 1.95, 0, cz - 1.95);
     world.add(plant);
     plantSpots.push(V(cx + side * 1.95, cz - 1.95));
+    // Klædeskab og spejl på bagvæggen
+    const wardrobe = makeWardrobe();
+    wardrobe.position.set(cx - side * 0.65, 0, cz - 2.03);
+    world.add(wardrobe);
+    blockRects.push(sideRect(cx, side, -1.2, -0.1, cz - 2.4, cz - 1.7));
+    const mirror = makeMirror();
+    mirror.position.set(cx + side * 0.5, 0.6, cz - 2.27);
+    world.add(mirror);
+    // TV på TV-møbel over for sengen (ved væggen ud mod gangen)
+    const tvSet = makeTvSet();
+    tvSet.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    tvSet.position.set(cx - side * 2.02, 0, cz - 0.6);
+    world.add(tvSet);
+    roomTvs.set(i, tvSet.userData.screen);
+    blockRects.push(sideRect(cx, side, -2.4, -1.75, cz - 1.2, cz));
   } else if (slot.type === 'bathroom') {
     for (let k = 0; k < 3; k++) {
       const t = makeToilet();
@@ -1752,6 +1770,11 @@ function updateBadges() {
         setWearBadge(b, w, active ? zoneProgress : 0, isOccupied(i));
       }
       const occ = isOccupied(i);
+      const tv = roomTvs.get(i);
+      if (tv) {
+        if (rt.occupied?.state === 'inRoom') tv.emissive.setHSL((clock.elapsedTime * 0.05 + i * 0.3) % 1, 0.6, 0.35 + Math.sin(clock.elapsedTime * 3) * 0.05);
+        else tv.emissive.set('#000000');
+      }
       const door = doorRects.find((d) => d.i === i);
       if (door) door.mesh.visible = occ || !!window.__forceDoors;
       if (occ) { rt.sleep.style.display = ''; placeEl(rt.sleep, info.side * (CORR + 0.1), 1.5, info.cz + 1.4); }

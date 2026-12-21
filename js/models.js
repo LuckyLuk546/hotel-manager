@@ -517,3 +517,75 @@ export function makeSafe() {
   g.userData.setCash = () => {};
   return g;
 }
+
+// ---------------------------------------------------------------- Værelsesmøbler
+export function makeWardrobe() {
+  const g = new THREE.Group();
+  const body = rbox(1.0, 1.25, 0.5, '#c98a4b', 0.04);
+  body.position.y = 0.625;
+  g.add(body);
+  for (const sx of [-1, 1]) {
+    const door = rbox(0.46, 1.12, 0.03, '#dca266', 0.02);
+    door.position.set(sx * 0.245, 0.64, 0.255);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), mat('#e2b13c'));
+    knob.position.set(sx * 0.05, 0.68, 0.285);
+    g.add(door, knob);
+  }
+  const top = rbox(1.06, 0.06, 0.55, '#a96f38', 0.02);
+  top.position.y = 1.27;
+  g.add(top);
+  // En kuffert ovenpå
+  const bag = rbox(0.45, 0.16, 0.3, '#3f6fb5', 0.04);
+  bag.position.set(0.15, 1.38, 0);
+  g.add(bag);
+  return g;
+}
+
+export function makeMirror() {
+  const g = new THREE.Group();
+  const frame = rbox(0.5, 0.75, 0.04, '#e2b13c', 0.02);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.67), new THREE.MeshLambertMaterial({ color: '#cfe6f2', emissive: '#6d8da0', emissiveIntensity: 0.25 }));
+  glass.position.z = 0.022;
+  g.add(frame, glass);
+  // Lysrefleks-striber
+  for (const [x, w] of [[-0.06, 0.07], [0.06, 0.03]]) {
+    const streak = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.5), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 }));
+    streak.position.set(x, 0.02, 0.024);
+    streak.rotation.z = 0.5;
+    g.add(streak);
+  }
+  return g;
+}
+
+// TV på et TV-møbel. userData.screen er skærmens materiale (lyser når nogen ser TV).
+export function makeTvSet() {
+  const g = new THREE.Group();
+  const stand = rbox(1.1, 0.42, 0.42, '#7a5233', 0.04);
+  stand.position.y = 0.21;
+  g.add(stand);
+  for (const sx of [-1, 1]) {
+    const drawer = rbox(0.48, 0.28, 0.02, '#946540', 0.015);
+    drawer.position.set(sx * 0.26, 0.21, 0.215);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), mat('#e2b13c'));
+    knob.position.set(sx * 0.26, 0.21, 0.235);
+    g.add(drawer, knob);
+  }
+  const foot = rbox(0.25, 0.04, 0.15, '#2a2a2a', 0.015);
+  foot.position.y = 0.44;
+  const neck = rbox(0.05, 0.12, 0.04, '#2a2a2a', 0.01);
+  neck.position.y = 0.52;
+  const tv = rbox(0.95, 0.56, 0.05, '#1f1f24', 0.02);
+  tv.position.y = 0.86;
+  const screenMat = new THREE.MeshLambertMaterial({ color: '#16202c', emissive: '#000000' });
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.49), screenMat);
+  screen.position.set(0, 0.86, 0.027);
+  g.add(foot, neck, tv, screen);
+  // Lille plante på møblet
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.08, 10), mat('#ffffff'));
+  pot.position.set(0.42, 0.46, 0.05);
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), mat('#52b447'));
+  leaf.position.set(0.42, 0.55, 0.05);
+  g.add(pot, leaf);
+  g.userData.screen = screenMat;
+  return g;
+}
