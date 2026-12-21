@@ -436,7 +436,7 @@ function buildSlot(i, slot, info) {
     world.add(wardrobe);
     blockRects.push(sideRect(cx, side, -1.2, -0.1, cz - 2.4, cz - 1.7));
     const mirror = makeMirror();
-    mirror.position.set(cx + side * 0.5, 0.6, cz - 2.27);
+    mirror.position.set(cx + side * 0.5, 0.6, cz - 2.25);
     world.add(mirror);
     // TV på TV-møbel over for sengen (ved væggen ud mod gangen)
     const tvSet = makeTvSet();

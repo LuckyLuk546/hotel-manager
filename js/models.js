@@ -544,13 +544,17 @@ export function makeWardrobe() {
 export function makeMirror() {
   const g = new THREE.Group();
   const frame = rbox(0.5, 0.75, 0.04, '#e2b13c', 0.02);
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.67), new THREE.MeshLambertMaterial({ color: '#cfe6f2', emissive: '#6d8da0', emissiveIntensity: 0.25 }));
-  glass.position.z = 0.022;
+  frame.castShadow = false;
+  // Lagene ligger med tydelig afstand, så de ikke flimrer (z-fighting)
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.67), new THREE.MeshLambertMaterial({
+    color: '#cfe6f2', emissive: '#6d8da0', emissiveIntensity: 0.25, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  glass.position.z = 0.035;
   g.add(frame, glass);
   // Lysrefleks-striber
   for (const [x, w] of [[-0.06, 0.07], [0.06, 0.03]]) {
-    const streak = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.5), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 }));
-    streak.position.set(x, 0.02, 0.024);
+    const streak = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.5), new THREE.MeshBasicMaterial({
+      color: '#ffffff', transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    streak.position.set(x, 0.02, 0.045);
     streak.rotation.z = 0.5;
     g.add(streak);
   }
@@ -578,7 +582,7 @@ export function makeTvSet() {
   tv.position.y = 0.86;
   const screenMat = new THREE.MeshLambertMaterial({ color: '#16202c', emissive: '#000000' });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.49), screenMat);
-  screen.position.set(0, 0.86, 0.027);
+  screen.position.set(0, 0.86, 0.042);
   g.add(foot, neck, tv, screen);
   // Lille plante på møblet
   const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.08, 10), mat('#ffffff'));
@@ -827,7 +831,7 @@ export function makeHotelSign(text = 'Hotel Moltenow') {
   signG.rotation.x = -0.55;
   const board = rbox(span + 0.3, 0.86, 0.12, '#5e1422', 0.05);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(span + 0.15, 0.76), new THREE.MeshBasicMaterial({ map: signTexture(text) }));
-  face.position.z = 0.065;
+  face.position.z = 0.08;
   const crown = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.22, 5), mat('#e2b13c'));
   crown.position.set(0, 0.54, 0);
   signG.add(board, face, crown);
@@ -874,9 +878,9 @@ export function makeLaptop() {
   const lidBox = rbox(0.4, 0.27, 0.015, '#c8ccd4', 0.01);
   lidBox.position.y = 0.135;
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.23), new THREE.MeshLambertMaterial({ color: '#2c6fb0', emissive: '#3d8fe0', emissiveIntensity: 0.6 }));
-  screen.position.set(0, 0.135, 0.009);
+  screen.position.set(0, 0.135, 0.016);
   const logo = new THREE.Mesh(new THREE.CircleGeometry(0.03, 12), mat('#ffffff'));
-  logo.position.set(0, 0.14, -0.009);
+  logo.position.set(0, 0.14, -0.016);
   logo.rotation.y = Math.PI;
   lid.add(lidBox, screen, logo);
   g.add(base, keys, pad, lid);
@@ -949,7 +953,7 @@ export function makeReceptionSign() {
   const grp = new THREE.Group();
   const plate = rbox(1.3, 0.34, 0.04, '#e2b13c', 0.02);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 0.3), new THREE.MeshBasicMaterial({ map: t }));
-  face.position.z = 0.022;
+  face.position.z = 0.04;
   grp.add(plate, face);
   return grp;
 }
