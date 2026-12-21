@@ -265,7 +265,7 @@ function buildWorld() {
   wall(1.5, LOBBY.z1, LOBBY.x1, LOBBY.z1);
   wall(LOBBY.x0, LOBBY.z0, -CORR - 0.1, LOBBY.z0);
   wall(CORR + 0.1, LOBBY.z0, LOBBY.x1, LOBBY.z0);
-  for (const [px, pz] of [[-5.4, 10.4], [5.4, 10.4], [-5.4, 4.6], [5.4, 4.6]]) {
+  for (const [px, pz] of [[-5.4, 7.9], [-5.4, 4.6], [5.4, 4.6]]) {
     const p = makePlant();
     p.position.set(px, 0, pz);
     world.add(p);
@@ -1336,25 +1336,24 @@ function computeOffers() {
       } else toast(`${f.label} bygget! ${f.icon}`, 2);
     }), { slot: i }));
   }
-  // Receptionist
-  if (rooms >= UNLOCK.receptionist && state.receptionists < MAX_RECEPTIONISTS) {
+  // Personale: altid synligt i lobbyens nederste hjørner (låst indtil man har nok værelser)
+  if (state.receptionists < MAX_RECEPTIONISTS) {
     const n = state.receptionists;
-    const x = n === 0 ? SPOT_DX : n * SPOT_DX;
-    list.push(makeOffer(`recep-${n}`, V(x, 4.85), '🛎️', 'Receptionist', PRICES.receptionist(n), () => {
+    const locked = rooms < UNLOCK.receptionist;
+    list.push(makeOffer(`recep-${n}${locked ? '-l' : ''}`, V(2.75, 9.9), '🛎️', 'Receptionist', PRICES.receptionist(n), () => {
       state.receptionists++;
       spawnStaff('receptionist', state.receptionists - 1);
       toast('Receptionist ansat! Hun tager imod gæsterne.', 2.5);
-    }));
+    }, locked, `Ved ${UNLOCK.receptionist} værelser`));
   }
-  // Rengøringspersonale
-  if (rooms >= UNLOCK.cleaner) {
+  {
     const max = Math.floor(rooms / 3);
     const locked = state.cleaners >= max;
-    list.push(makeOffer(`clean-${state.cleaners}`, V(-4.3, 5.0), '🧹', 'Rengøring', PRICES.cleaner(), () => {
+    list.push(makeOffer(`clean-${state.cleaners}${locked ? '-l' + max : ''}`, V(-2.75, 9.9), '🧹', 'Rengøring', PRICES.cleaner(), () => {
       state.cleaners++;
       spawnStaff('cleaner', state.cleaners - 1);
       toast('Rengøringspersonale ansat! 🧹', 2);
-    }, locked, `Flere ved ${(max + 1) * 3} værelser`));
+    }, locked, `Ved ${(max + 1) * 3} værelser`));
   }
   return list;
 }
