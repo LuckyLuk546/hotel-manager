@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   mat, rbox, makePerson, animatePerson, makeSafe, makeBed, makePlant,
   makeBucket, makeToilet, makeTreadmill, makeDumbbellRack, makeMoneyStack, makeArrow,
-  makeWardrobe, makeMirror, makeTvSet, makeChair, makeSmallTable, makeRug,
+  makeWardrobe, makeMirror, makeTvSet, makeChair, makeSmallTable, makeRug, makeCleaningCart,
 } from './models.js';
 import { sound } from './sound.js';
 import { Cat } from './cats.js';
@@ -1561,9 +1561,47 @@ function spawnStaff(kind, n) {
     mesh.position.copy(cleanerHome(n));
   }
   scene.add(mesh);
-  staff.push({ kind, n, mesh, timer: 0, state: 'idle', target: null, path: null, badge: null });
+  const st = { kind, n, mesh, timer: 0, state: 'idle', target: null, path: null, badge: null };
+  if (kind === 'cleaner') {
+    st.cart = makeCleaningCart();
+    st.cart.position.copy(cartHome(n));
+    scene.add(st.cart);
+  }
+  staff.push(st);
 }
-function cleanerHome(n) { return V(-4.8 + (n % 4) * 0.6, 5.0 + Math.floor(n / 4) * 0.6); }
+function cleanerHome(n) { return V(-5.2 + (n % 2) * 0.9, 5.2 + Math.floor(n / 2) * 1.1); }
+function cartHome(n) { const h = cleanerHome(n); return V(h.x, h.z + 0.55); }
+// Vognen parkeres i gangen lige ved siden af værelsesdøren
+function cartPark(i) { const info = slotInfo(i); return V(info.side * 1.0, info.cz + 2.25); }
+
+function updateCart(s, dt) {
+  const cart = s.cart;
+  const pos = s.mesh.position;
+  let target, rotY, pushing = false;
+  const here = areaOf(pos);
+  const room = s.target ? s.target.i : null;
+  const nearDoor = room != null && (
+    (here.kind === 'slot' && here.i === room) || pos.distanceTo(slotInfo(room).outer) < 0.9);
+  if (nearDoor) {
+    target = cartPark(room);
+    rotY = 0;
+  } else if (s.state === 'idle' && !s.path?.length && pos.distanceTo(cleanerHome(s.n)) < 0.4) {
+    target = cartHome(s.n);
+    rotY = 0;
+  } else {
+    // Hun skubber vognen foran sig
+    const a = s.mesh.rotation.y;
+    target = V(pos.x + Math.sin(a) * 0.62, pos.z + Math.cos(a) * 0.62);
+    rotY = a;
+    pushing = true;
+  }
+  cart.position.lerp(target, Math.min(1, dt * (pushing ? 14 : 6)));
+  let diff = rotY - cart.rotation.y;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  cart.rotation.y += diff * Math.min(1, dt * (pushing ? 14 : 6));
+  return pushing;
+}
 
 function updateStaff(dt) {
   for (const s of staff) {
@@ -1611,6 +1649,11 @@ function updateStaff(dt) {
       }
     }
     animatePerson(s.mesh, dt, moving);
+    if (s.cart && updateCart(s, dt) && moving) {
+      // Armene frem på håndtaget
+      s.mesh.userData.arms[0].rotation.x = -1.2;
+      s.mesh.userData.arms[1].rotation.x = -1.2;
+    }
   }
 }
 

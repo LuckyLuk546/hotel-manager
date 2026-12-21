@@ -653,3 +653,67 @@ export function makeRug(w, d, colors = ['#e9d3a8', '#c65a4a', '#3f6fb5']) {
   m.receiveShadow = true;
   return m;
 }
+
+// Rengøringsvogn (front mod +z, håndtag bagpå mod -z)
+export function makeCleaningCart() {
+  const g = new THREE.Group();
+  const frameC = '#8a93a3';
+  const shelfC = '#e4e8ee';
+  for (const y of [0.16, 0.44, 0.74]) {
+    const shelf = rbox(0.46, 0.04, 0.72, shelfC, 0.015);
+    shelf.position.y = y;
+    g.add(shelf);
+  }
+  for (const [x, z] of [[-0.21, -0.34], [0.21, -0.34], [-0.21, 0.34], [0.21, 0.34]]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.74, 8), mat(frameC));
+    post.position.set(x, 0.44, z);
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12), mat('#2a2a2a'));
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(x, 0.05, z);
+    g.add(post, wheel);
+  }
+  // Håndtag
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.5, 10), mat('#3a6fa0'));
+  handle.rotation.z = Math.PI / 2;
+  handle.position.set(0, 0.9, -0.36);
+  g.add(handle);
+  for (const x of [-0.21, 0.21]) {
+    const up = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.18, 8), mat(frameC));
+    up.position.set(x, 0.82, -0.34);
+    g.add(up);
+  }
+  // Håndklæder
+  const towels = ['#ffffff', '#9fd3ee', '#ffffff', '#f7b8c8'];
+  towels.forEach((c, k) => {
+    const t = rbox(0.18, 0.08, 0.24, c, 0.04);
+    t.position.set(k % 2 ? 0.1 : -0.1, 0.22 + Math.floor(k / 2) * 0.08, 0.15);
+    g.add(t);
+  });
+  // Toiletruller
+  for (let k = 0; k < 3; k++) {
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.09, 12), mat('#ffffff'));
+    roll.position.set(-0.12 + k * 0.12, 0.51, -0.15);
+    g.add(roll);
+  }
+  // Sprayflasker og spand på toppen
+  ['#5fb7e6', '#7ad36a', '#f2a22c'].forEach((c, k) => {
+    const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.14, 10), mat(c));
+    bottle.position.set(-0.12 + k * 0.12, 0.83, 0.18);
+    const nozzle = rbox(0.03, 0.04, 0.05, '#ffffff', 0.01);
+    nozzle.position.set(-0.12 + k * 0.12, 0.92, 0.19);
+    g.add(bottle, nozzle);
+  });
+  const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.14, 14), mat('#e2463c'));
+  bucket.position.set(0, 0.83, -0.12);
+  g.add(bucket);
+  // Skraldepose i holder foran
+  const bag = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), mat('#3a3f4a'));
+  bag.scale.set(1.1, 1.3, 0.8);
+  bag.position.set(0, 0.42, 0.5);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.015, 6, 16), mat('#f2c94c'));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(0, 0.66, 0.5);
+  g.add(bag, ring);
+  g.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+  return g;
+}
