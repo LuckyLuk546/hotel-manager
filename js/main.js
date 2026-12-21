@@ -6,6 +6,7 @@ import {
   makeWardrobe, makeMirror, makeTvSet, makeChair, makeSmallTable, makeRug, makeCleaningCart, makeHotelSign, makeFlowerBed,
   makeGuestBook, makeLaptop, makeDeskPhone, makeDeskBell, makeReceptionSign,
   makeUrinal, makeUrinalDivider, makeSinkCounter, makeHandDryer, makeRestroomSign, makeTileFloor,
+  makeGymFloor, makeGymMirror, makeBenchPress, makePullUpBar, makePunchingBag, makeKettlebells, makeYogaMats, makeWaterCooler, makeTowelShelf, makeGymPoster,
 } from './models.js';
 import { sound } from './sound.js';
 import { ensureUI } from './ui.js';
@@ -220,6 +221,7 @@ let rubCandidates = [];
 let rubSpots = [];
 let plantSpots = [];
 let facilityAnims = [];
+const facBags = new Map();   // boksepuder pr. plads
 let blockRects = [];
 const roomFloors = new Map(); // slot-index -> mesh
 const roomTvs = new Map();    // slot-index -> skærm-materiale
@@ -282,6 +284,7 @@ function buildWorld() {
   walkRects = [];
   blockRects = [];
   facilityAnims = [];
+  facBags.clear();
   rubCandidates = [];
   plantSpots = [];
   doorRects = [];
@@ -625,15 +628,66 @@ function buildSlot(i, slot, info) {
     dryer2.position.set(X(-2.22), 0, cz + 0.3);
     world.add(dryer2);
   } else if (slot.type === 'gym') {
-    for (let k = 0; k < 2; k++) {
+    const X = (xl) => cx + side * xl;
+    const faceOut = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    const floor = makeGymFloor(4.7, 4.7);
+    floor.position.set(cx, 0.006, cz);
+    world.add(floor);
+    // Løbebånd langs væggen øverst
+    for (const xl of [0.35, 1.35]) {
       const t = makeTreadmill();
-      t.position.set(cx + side * (0.9 + k * 1.0), 0, cz - 1.2);
+      t.position.set(X(xl), 0, cz - 1.55);
       world.add(t);
     }
+    const mirror = makeGymMirror(2.4);
+    mirror.position.set(X(0.85), 0, cz - 2.36);
+    world.add(mirror);
+    blockRects.push(sideRect(cx, side, -0.1, 1.8, cz - 2.4, cz - 0.8));
+    // Håndvægte i hjørnet
     const rack = makeDumbbellRack();
-    rack.position.set(cx + side * 1.4, 0, cz + 1.3);
+    rack.rotation.y = faceOut + Math.PI;
+    rack.position.set(X(2.15), 0, cz - 1.55);
     world.add(rack);
-    blockRects.push({ x0: Math.min(cx + side * 0.5, cx + side * 2.4), x1: Math.max(cx + side * 0.5, cx + side * 2.4), z0: cz - 2.1, z1: cz - 0.3 });
+    blockRects.push(sideRect(cx, side, 1.9, 2.4, cz - 2.3, cz - 0.8));
+    // Bænkpres
+    const bench = makeBenchPress();
+    bench.rotation.y = faceOut + Math.PI;
+    bench.position.set(X(1.35), 0, cz + 0.35);
+    world.add(bench);
+    blockRects.push(sideRect(cx, side, 0.7, 2.25, cz - 0.05, cz + 0.75));
+    // Pull-up bar mod bagvæggen
+    const pull = makePullUpBar();
+    pull.rotation.y = faceOut + Math.PI;
+    pull.position.set(X(2.15), 0, cz + 1.65);
+    world.add(pull);
+    // Boksepude
+    const bag = makePunchingBag(facilityAnims);
+    bag.userData.dynamic = true;
+    bag.position.set(X(0.55), 0, cz + 1.75);
+    world.add(bag);
+    facBags.set(i, bag);
+    blockRects.push(sideRect(cx, side, 0.3, 0.8, cz + 1.5, cz + 2.0));
+    // Detaljer: kettlebells, yogamåtter, vandautomat, håndklæder, plakat
+    const kb = makeKettlebells();
+    kb.position.set(X(-0.95), 0, cz - 2.15);
+    world.add(kb);
+    const mats = makeYogaMats();
+    mats.position.set(X(-1.9), 0, cz - 2.0);
+    world.add(mats);
+    const cooler = makeWaterCooler();
+    cooler.rotation.y = faceOut;
+    cooler.position.set(X(-2.15), 0, cz - 0.6);
+    world.add(cooler);
+    const towels = makeTowelShelf();
+    towels.rotation.y = faceOut;
+    towels.position.set(X(-2.18), 0, cz + 0.2);
+    world.add(towels);
+    blockRects.push(sideRect(cx, side, -2.4, -1.95, cz - 2.4, cz + 0.55));
+    blockRects.push(sideRect(cx, side, -1.3, -0.6, cz - 2.4, cz - 1.9));
+    const poster = makeGymPoster();
+    poster.rotation.y = faceOut + Math.PI;
+    poster.position.set(X(2.36), 1.25, cz + 0.35);
+    world.add(poster);
   } else if (slot.type === 'canteen') {
     const counter = makeCounter();
     counter.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -1261,7 +1315,10 @@ function updateGuests(dt) {
       }
     }
 
-    animatePerson(g.mesh, dt, moving || (g.state === 'using' && g.facType === 'gym' && g.spotIdx < 2));
+    const pose = g.state === 'using' ? facSpots(g.fac)[g.spotIdx]?.[6] : null;
+    animatePerson(g.mesh, dt, moving || pose === 'run');
+    if (pose && pose !== 'run') applyGymPose(g, pose, dt);
+    else if (g.posed) clearPose(g);
     if (g.bubble) placeEl(g.bubble, g.mesh.position.x, 1.75 + g.mesh.position.y, g.mesh.position.z);
   }
   updateFacilities();
@@ -1305,7 +1362,7 @@ function updateRequests(dt) {
 
 // ================================================================ Faciliteter i brug (kø og pladser)
 // Hvor mange gæster en facilitet kan have på én gang
-const FAC_CAP = { bathroom: 6, gym: 3, canteen: 6, spa: 4, therapy: 4 };
+const FAC_CAP = { bathroom: 6, gym: 6, canteen: 6, spa: 4, therapy: 4 };
 const facRuntime = new Map(); // slot-index -> { users: [guest|null...], queue: [] }
 function facRt(i) {
   if (!facRuntime.has(i)) facRuntime.set(i, { users: new Array(FAC_CAP[state.slots[i].type] || 2).fill(null), queue: [] });
@@ -1329,7 +1386,14 @@ function facSpots(i) {
       // Toiletbåse (kvinder)
       ...[-1.7, -0.85, 0.0].map((zl) => [X(1.8), cz + zl, 0, -side, 0, 'f']),
     ];
-    case 'gym': return [[X(0.9), cz - 1.0, 0.15, 0, -1], [X(1.9), cz - 1.0, 0.15, 0, -1], [X(1.4), cz + 0.8, 0, 0, 1]];
+    case 'gym': return [
+      [X(0.35), cz - 1.25, 0.15, 0, -1, null, 'run'], [X(1.35), cz - 1.25, 0.15, 0, -1, null, 'run'],
+      [X(2.15), cz - 0.6, 0, 0, -1, null, 'lift'],
+      // Bænkpres: fødderne ved enden, hovedet mod bagvæggen
+      [X(0.75), cz + 0.35, 0.47, -side, 0, null, 'bench'],
+      [X(1.95), cz + 1.65, 0, side, 0, null, 'pullup'],
+      [X(0.55) - side * 0.62, cz + 1.75, 0, side, 0, null, 'punch'],
+    ];
     case 'canteen': return [[0.4, -1.6], [-1.2, -1.6], [0.4, 0.2]].flatMap(([xl, zl]) => [
       [X(xl - 0.65), cz + zl, 0, side, 0], [X(xl + 0.65), cz + zl, 0, -side, 0]]);
     case 'spa': return [[X(0.5), cz - 1.2, -0.32, 0, 1], [X(1.4), cz - 1.0, -0.32, -side, 0], [X(0.9), cz + 0.2, -0.32, 0, -1], [X(-1.25), cz - 1.5, 0.05, 0, 1]];
@@ -1405,8 +1469,50 @@ function releaseSpot(g) {
   g.spotIdx = null;
 }
 
+// Træningsbevægelser i fitness
+function applyGymPose(g, pose, dt) {
+  const u = g.mesh.userData;
+  g.posed = true;
+  g.poseT = (g.poseT || 0) + dt;
+  const t = g.poseT;
+  const sp = facSpots(g.fac)[g.spotIdx];
+  if (pose === 'bench') {
+    g.mesh.rotation.order = 'YXZ';
+    g.mesh.rotation.x = -Math.PI / 2;
+    g.mesh.position.y = sp[2] + 0.13;
+    const push = (Math.sin(t * 3) + 1) / 2;
+    for (const a of u.arms) { a.rotation.x = -Math.PI / 2; a.scale.y = 0.65 + 0.35 * push; }
+    u.legs[0].rotation.x = u.legs[1].rotation.x = 0;
+  } else if (pose === 'pullup') {
+    const up = (Math.sin(t * 2.6) + 1) / 2;
+    g.mesh.position.y = 0.55 + up * 0.32;
+    for (const a of u.arms) { a.rotation.x = Math.PI; a.scale.y = 1 - up * 0.35; }
+    u.legs[0].rotation.x = u.legs[1].rotation.x = 0.25;
+  } else if (pose === 'punch') {
+    const k = Math.floor(t * 3) % 2, f = (t * 3) % 1;
+    const hit = Math.sin(f * Math.PI);
+    u.arms[k].rotation.x = -1.2 - hit * 0.4;
+    u.arms[1 - k].rotation.x = -1.0;
+    u.body.position.y = 0;
+    const bag = facBags.get(g.fac);
+    if (bag && f > 0.45 && f < 0.55) bag.userData.hit = 1;
+  } else if (pose === 'lift') {
+    const curl = (Math.sin(t * 3.2) + 1) / 2;
+    u.arms[0].rotation.x = -curl * 1.8;
+    u.arms[1].rotation.x = -(1 - curl) * 1.8;
+  }
+}
+function clearPose(g) {
+  const u = g.mesh.userData;
+  g.posed = false;
+  g.poseT = 0;
+  g.mesh.rotation.x = 0;
+  for (const a of u.arms) a.scale.y = 1;
+}
+
 function backToRoom(g) {
   releaseSpot(g);
+  if (g.posed) clearPose(g);
   g.mesh.position.y = 0;
   g.state = 'backToRoom';
   const info = slotInfo(g.room);
@@ -1610,7 +1716,7 @@ function updateZones(dt) {
       zoneProgress = 0;
       return;
     }
-    zoneProgress += dt / CFG.buyTime;
+    zoneProgress += dt / (CFG.buyTime * (o.id.startsWith('recep') ? 2 : 1));   // receptionist: dobbelt så lang tid, så man ikke køber ved en fejl
     o.progress = Math.min(1, zoneProgress);
     if (zoneProgress >= 1) {
       if (state.money >= o.price) {
@@ -2563,4 +2669,4 @@ document.getElementById('bk-load').addEventListener('click', () => {
 });
 
 // Til test i browseren
-window.__game = { getPath, slotInfo, renderer, get doorRects() { return doorRects; }, spawnGuest, cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
+window.__game = { facSpots, facRt, applyGymPose, getPath, slotInfo, renderer, get doorRects() { return doorRects; }, spawnGuest, cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };

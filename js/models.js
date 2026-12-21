@@ -1123,3 +1123,211 @@ export function makeTileFloor(w, d) {
   m.receiveShadow = true;
   return m;
 }
+
+// ---------------------------------------------------------------- Fitness
+export function makeGymFloor(w, d) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  // Gummifliser i to grå toner med små prikker
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    ctx.fillStyle = (i + j) % 2 ? '#4a4f5c' : '#535866';
+    ctx.fillRect(i * 64, j * 64, 64, 64);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  for (let k = 0; k < 500; k++) ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  ctx.strokeStyle = '#3b3f4a'; ctx.lineWidth = 2;
+  for (let k = 0; k <= 4; k++) {
+    ctx.beginPath(); ctx.moveTo(k * 64, 0); ctx.lineTo(k * 64, 256); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, k * 64); ctx.lineTo(256, k * 64); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({ map: tex }));
+  m.rotation.x = -Math.PI / 2;
+  m.receiveShadow = true;
+  return m;
+}
+
+export function makeGymMirror(w) {
+  const g = new THREE.Group();
+  const frame = rbox(w + 0.08, 1.1, 0.03, '#2b2e36', 0.01);
+  frame.position.set(0, 0.95, 0.015);
+  const glass = mesh(new THREE.PlaneGeometry(w, 1.02), '#cfe6f2', false);
+  glass.material = glass.material.clone();
+  glass.material.polygonOffset = true; glass.material.polygonOffsetFactor = -2;
+  glass.position.set(0, 0.95, 0.035);
+  g.add(frame, glass);
+  for (const x of [-w * 0.3, w * 0.15]) {
+    const streak = mesh(new THREE.PlaneGeometry(0.06, 0.8), '#ffffff', false);
+    streak.material = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.35, polygonOffset: true, polygonOffsetFactor: -4 });
+    streak.rotation.z = 0.5;
+    streak.position.set(x, 0.95, 0.045);
+    g.add(streak);
+  }
+  return g;
+}
+
+// Bænkpres: langs model-z, stativet med stangen i hovedenden (z < 0)
+export function makeBenchPress() {
+  const g = new THREE.Group();
+  const pad = rbox(0.34, 0.09, 1.15, '#c8323a', 0.04);
+  pad.position.set(0, 0.43, 0.05);
+  const frame = rbox(0.12, 0.36, 0.9, '#2e313a', 0.03);
+  frame.position.set(0, 0.2, 0.05);
+  const foot1 = rbox(0.5, 0.05, 0.08, '#2e313a', 0.02);
+  foot1.position.set(0, 0.025, 0.55);
+  const foot2 = foot1.clone();
+  foot2.position.z = -0.45;
+  g.add(pad, frame, foot1, foot2);
+  // Stativ
+  for (const sx of [-0.33, 0.33]) {
+    const up = rbox(0.06, 1.0, 0.06, '#2e313a', 0.02);
+    up.position.set(sx, 0.5, -0.5);
+    const hook = rbox(0.06, 0.05, 0.12, '#8a90a0', 0.015);
+    hook.position.set(sx, 0.86, -0.46);
+    g.add(up, hook);
+  }
+  // Vægtstang med skiver
+  const bar = mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.45, 8), '#c9ced6');
+  bar.rotation.z = Math.PI / 2;
+  bar.position.set(0, 0.9, -0.44);
+  g.add(bar);
+  for (const sx of [-0.55, -0.47, 0.47, 0.55]) {
+    const plate = mesh(new THREE.CylinderGeometry(Math.abs(sx) > 0.5 ? 0.13 : 0.17, Math.abs(sx) > 0.5 ? 0.13 : 0.17, 0.05, 18), Math.abs(sx) > 0.5 ? '#3f7fd1' : '#1f2228');
+    plate.rotation.z = Math.PI / 2;
+    plate.position.set(sx, 0.9, -0.44);
+    g.add(plate);
+  }
+  return g;
+}
+
+// Pull-up bar: står ved bagvæggen (z = 0), stangen rager ud mod +z
+export function makePullUpBar() {
+  const g = new THREE.Group();
+  for (const sx of [-0.45, 0.45]) {
+    const post = rbox(0.08, 2.1, 0.08, '#2e313a', 0.02);
+    post.position.set(sx, 1.05, 0);
+    const arm = rbox(0.06, 0.06, 0.32, '#2e313a', 0.02);
+    arm.position.set(sx, 2.0, 0.15);
+    const base = rbox(0.12, 0.05, 0.5, '#2e313a', 0.02);
+    base.position.set(sx, 0.025, 0.12);
+    g.add(post, arm, base);
+  }
+  const bar = mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.0, 10), '#c9ced6');
+  bar.rotation.z = Math.PI / 2;
+  bar.position.set(0, 2.0, 0.22);
+  g.add(bar);
+  for (const sx of [-0.22, 0.22]) {
+    const grip = mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.16, 10), '#1f2228');
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(sx, 2.0, 0.22);
+    g.add(grip);
+  }
+  return g;
+}
+
+// Boksepude på stativ; svinger når den bliver ramt (userData.hit = 1)
+export function makePunchingBag(anims) {
+  const g = new THREE.Group();
+  const post = rbox(0.08, 2.2, 0.08, '#2e313a', 0.02);
+  post.position.set(0, 1.1, -0.28);
+  const base = rbox(0.5, 0.06, 0.5, '#2e313a', 0.02);
+  base.position.set(0, 0.03, -0.28);
+  const arm = rbox(0.06, 0.06, 0.32, '#2e313a', 0.02);
+  arm.position.set(0, 2.15, -0.13);
+  g.add(post, base, arm);
+  const swing = new THREE.Group();
+  swing.position.set(0, 2.12, 0);
+  const chain = mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.3, 6), '#9aa0ad');
+  chain.position.y = -0.15;
+  const bag = mesh(new THREE.CapsuleGeometry(0.17, 0.75, 6, 16), '#b3242c');
+  bag.position.y = -0.75;
+  const band1 = mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.05, 16), '#1f2228', false);
+  band1.position.y = -0.5;
+  const band2 = band1.clone();
+  band2.position.y = -1.0;
+  swing.add(chain, bag, band1, band2);
+  g.add(swing);
+  g.userData.hit = 0;
+  let ang = 0, vel = 0, last = 0;
+  anims.push((t) => {
+    const dt = Math.min(0.05, t - last); last = t;
+    if (g.userData.hit) { vel += 1.6; g.userData.hit = 0; }
+    vel += -ang * 30 * dt - vel * 2.5 * dt;
+    ang = Math.max(-0.35, Math.min(0.35, ang + vel * dt));
+    swing.rotation.x = ang;
+  });
+  return g;
+}
+
+export function makeKettlebells() {
+  const g = new THREE.Group();
+  [['#e2574c', 0.11], ['#f2a22c', 0.13], ['#3f7fd1', 0.15]].forEach(([c, r], k) => {
+    const x = -0.3 + k * 0.3;
+    const ball = mesh(new THREE.SphereGeometry(r, 14, 10), c);
+    ball.position.set(x, r, 0);
+    const handle = mesh(new THREE.TorusGeometry(r * 0.6, 0.02, 6, 14, Math.PI), '#2e313a');
+    handle.position.set(x, r * 1.8, 0);
+    g.add(ball, handle);
+  });
+  return g;
+}
+
+export function makeYogaMats() {
+  const g = new THREE.Group();
+  ['#7cc8a0', '#b38be0', '#f28fb0'].forEach((c, k) => {
+    const roll = mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 14), c);
+    roll.position.set(-0.18 + k * 0.18, 0.3, 0);
+    g.add(roll);
+  });
+  return g;
+}
+
+export function makeWaterCooler() {
+  const g = new THREE.Group();
+  const body = rbox(0.34, 0.9, 0.34, '#eef1f5', 0.04);
+  body.position.y = 0.45;
+  const bottle = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.38, 16), '#7fc4ee');
+  bottle.material = new THREE.MeshPhongMaterial({ color: '#7fc4ee', transparent: true, opacity: 0.75, shininess: 80 });
+  bottle.position.y = 1.09;
+  const tap = rbox(0.06, 0.06, 0.06, '#3f7fd1', 0.01);
+  tap.position.set(-0.06, 0.7, 0.18);
+  const tap2 = tap.clone();
+  tap2.material = mat('#e2574c');
+  tap2.position.x = 0.06;
+  g.add(body, bottle, tap, tap2);
+  return g;
+}
+
+export function makeTowelShelf() {
+  const g = new THREE.Group();
+  const shelf = rbox(0.6, 0.9, 0.34, '#b98a5a', 0.03);
+  shelf.position.y = 0.45;
+  g.add(shelf);
+  ['#ffffff', '#7fc4ee', '#ffffff', '#f28fb0'].forEach((c, k) => {
+    const t = rbox(0.24, 0.08, 0.26, c, 0.03);
+    t.position.set(k % 2 ? 0.13 : -0.13, 0.94 + Math.floor(k / 2) * 0.08, 0);
+    g.add(t);
+  });
+  return g;
+}
+
+export function makeGymPoster() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 176;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1f2228'; ctx.fillRect(0, 0, 128, 176);
+  ctx.fillStyle = '#f2a22c'; ctx.fillRect(8, 8, 112, 160);
+  ctx.fillStyle = '#1f2228';
+  ctx.font = 'bold 30px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('NO', 64, 60); ctx.fillText('PAIN', 64, 94);
+  ctx.font = 'bold 22px sans-serif'; ctx.fillText('NO GAIN', 64, 130);
+  ctx.font = '26px sans-serif'; ctx.fillText('💪', 64, 160);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.75), new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2 }));
+  return m;
+}
