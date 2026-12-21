@@ -1,6 +1,7 @@
 // 3D-modeller: personer, katte og møbler bygget af simple, bløde former.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../lib/RoundedBoxGeometry.js';
+import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 
 const matCache = new Map();
 export function mat(color) {
@@ -10,8 +11,12 @@ export function mat(color) {
   return matCache.get(color);
 }
 
+const rboxGeoCache = new Map();
 export function rbox(w, h, d, color, r = 0.06) {
-  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2)), mat(color));
+  const rr = Math.min(r, w / 2, h / 2, d / 2);
+  const key = [w, h, d, rr].map((v) => v.toFixed(3)).join();
+  if (!rboxGeoCache.has(key)) rboxGeoCache.set(key, new RoundedBoxGeometry(w, h, d, 2, rr));
+  const m = new THREE.Mesh(rboxGeoCache.get(key), mat(color));
   m.castShadow = true;
   m.receiveShadow = true;
   return m;
@@ -21,6 +26,38 @@ function mesh(geo, color, shadow = true) {
   const m = new THREE.Mesh(geo, mat(color));
   m.castShadow = shadow;
   return m;
+}
+
+// ---------------------------------------------------------------- Ydelse
+// Slår alle ikke-bevægelige dele under 'group' sammen til én del pr. materiale.
+// 'group' skal stå i origo, når den kaldes (bruges når en figur bygges).
+export function mergeInto(group) {
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const buckets = new Map();
+  const remove = [];
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    for (let p = o; p && p !== group; p = p.parent) if (p.userData.dynamic) return;
+    const m = o.material;
+    if (Array.isArray(m) || m.transparent) return;
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+    if (!g.attributes.uv) return;
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    const key = m.uuid + (o.castShadow ? 'c' : '');
+    if (!buckets.has(key)) buckets.set(key, { m, cast: o.castShadow, geos: [] });
+    buckets.get(key).geos.push(g);
+    remove.push(o);
+  });
+  for (const o of remove) o.parent.remove(o);
+  for (const b of buckets.values()) {
+    const geo = b.geos.length === 1 ? b.geos[0] : mergeGeometries(b.geos, false);
+    if (!geo) continue;
+    const mesh = new THREE.Mesh(geo, b.m);
+    mesh.castShadow = b.cast;
+    group.add(mesh);
+  }
 }
 
 // ---------------------------------------------------------------- Personer
@@ -81,6 +118,7 @@ function buildHair(head, style, color) {
     head.add(tieRing);
     // Hestehale: kæde af led der kan svinge
     let parent = new THREE.Group();
+    parent.userData.dynamic = true;
     parent.position.set(0, 0.14, -0.21);
     head.add(parent);
     const root = parent;
@@ -298,6 +336,9 @@ export function makePerson(opts) {
   }
   const hair = buildHair(head, o.hairStyle, o.hair);
 
+  for (const l of legs) l.userData.dynamic = true;
+  for (const a of arms) a.userData.dynamic = true;
+  mergeInto(body);
   root.userData = { body, legs, arms, head, hair, phase: Math.random() * 10 };
   return root;
 }

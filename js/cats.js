@@ -3,6 +3,7 @@
 // pels-tekstur og en lille "hjerne" med adfærd: gå, sidde, ligge, vaske sig,
 // strække sig og gnubbe sig op ad vægge og hjørner.
 import * as THREE from 'three';
+import { mergeInto } from './models.js';
 
 // ---------------------------------------------------------------- Pels
 const texCache = new Map();
@@ -242,6 +243,17 @@ export function buildCat(look) {
     parent = seg;
   }
 
+  // Ydelse: slå de dele sammen, der ikke bevæger sig i forhold til hinanden
+  for (const e of eyes) e.userData.dynamic = true;
+  for (const k of Object.values(legs)) { k.pivot.userData.dynamic = true; mergeInto(k.knee); }
+  tail[0].userData.dynamic = true;
+  mergeInto(head);
+  head.userData.dynamic = true;
+  mergeInto(neck);
+  neck.userData.dynamic = true;
+  mergeInto(chest);
+  chest.userData.dynamic = true;
+  mergeInto(body);
   root.userData.rig = { lean, body, chest, neck, head, legs, tail, eyes };
   return root;
 }

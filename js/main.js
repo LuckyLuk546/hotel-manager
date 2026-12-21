@@ -8,6 +8,7 @@ import {
 } from './models.js';
 import { sound } from './sound.js';
 import { ensureUI } from './ui.js';
+import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { Cat } from './cats.js';
 import {
   ANIMALS, makeCounter, makeTableSet, makePool, makeLounger, makeBirdCage, makeAquarium,
@@ -144,9 +145,12 @@ function overloaded() {
 ensureUI();
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// Opløsning tilpasser sig: starter skarpt og sænkes lidt, hvis spillet hakker
+const DPR_STEPS = [2, 1.75, 1.5, 1.25, 1];
+let dprIdx = Math.max(0, DPR_STEPS.findIndex((v) => v <= Math.min(window.devicePixelRatio, 2)));
+renderer.setPixelRatio(DPR_STEPS[dprIdx]);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(COLORS.grass);
@@ -345,6 +349,42 @@ function buildWorld() {
   // Gnubbesteder: skal kunne gås på, og ikke ved planter (kaktusser!)
   rubSpots = rubCandidates.filter((r) => walkable(r.start.x, r.start.z) && walkable(r.end.x, r.end.z)
     && !plantSpots.some((pp) => pp.distanceTo(r.start) < 0.9 || pp.distanceTo(r.end) < 0.9));
+
+  mergeStatic(world);
+}
+
+// ---------------------------------------------------------------- Ydelse: slå stillestående ting sammen
+// Alt i verden, der ikke bevæger sig, slås sammen til én tegne-ordre pr. materiale.
+// Det skærer flere tusind små dele ned til nogle få hundrede.
+function mergeStatic(root) {
+  if (window.__noMerge) return;
+  root.updateMatrixWorld(true);
+  const buckets = new Map();
+  const remove = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    for (let p = o; p && p !== root; p = p.parent) if (p.userData.dynamic) return;
+    const m = o.material;
+    if (Array.isArray(m) || m.transparent) return;
+    const key = m.uuid + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '');
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+    if (!g.attributes.uv) return;
+    g.applyMatrix4(o.matrixWorld);
+    if (!buckets.has(key)) buckets.set(key, { material: m, cast: o.castShadow, receive: o.receiveShadow, geos: [] });
+    buckets.get(key).geos.push(g);
+    remove.push(o);
+  });
+  for (const o of remove) o.parent.remove(o);
+  for (const b of buckets.values()) {
+    const merged = b.geos.length === 1 ? b.geos[0] : mergeGeometries(b.geos, false);
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, b.material);
+    mesh.castShadow = b.cast;
+    mesh.receiveShadow = b.receive || true;
+    mesh.matrixAutoUpdate = false;
+    root.add(mesh);
+  }
 }
 
 function buildSlot(i, slot, info) {
@@ -374,6 +414,7 @@ function buildSlot(i, slot, info) {
   if (slot.type === 'room') {
     // Døren hænger på et hængsel og svinger ind i værelset, når den åbnes
     const hinge = new THREE.Group();
+    hinge.userData.dynamic = true;
     hinge.position.set(wx, 0, doorZ - 0.56);
     const door = rbox(0.12, 0.95, 1.12, '#c9772c', 0.03);
     door.position.set(0, 0.48, 0.56);
@@ -481,6 +522,7 @@ function buildSlot(i, slot, info) {
     }
   } else if (slot.type === 'spa') {
     const pool = makePool(facilityAnims);
+    pool.userData.dynamic = true;
     pool.position.set(cx + side * 0.95, 0, cz - 0.5);
     world.add(pool);
     blockRects.push(sideRect(cx, side, -0.4, 2.4, cz - 2.0, cz + 1.0));
@@ -511,6 +553,7 @@ function sideRect(cx, side, xa, xb, z0, z1) {
   return { x0: Math.min(a, b), x1: Math.max(a, b), z0, z1 };
 }
 function placeAnimal(obj, info, xl, zl, wallSide) {
+  obj.userData.dynamic = true;
   obj.position.set(info.cx + info.side * xl, 0, info.cz + zl);
   if (wallSide === 'far') obj.rotation.y = info.side > 0 ? -Math.PI / 2 : Math.PI / 2;
   else if (wallSide === 'bottom') obj.rotation.y = Math.PI;
@@ -604,9 +647,11 @@ function el(cls, html = '') {
 }
 function placeEl(d, x, y, z) {
   const s = toScreen(x, y, z);
-  d.style.left = s.x + 'px';
-  d.style.top = s.y + 'px';
-  d.style.display = s.ok ? '' : 'none';
+  const px = Math.round(s.x), py = Math.round(s.y);
+  if (d._px !== px) { d.style.left = px + 'px'; d._px = px; }
+  if (d._py !== py) { d.style.top = py + 'px'; d._py = py; }
+  const disp = s.ok ? '' : 'none';
+  if (d._disp !== disp) { d.style.display = disp; d._disp = disp; }
 }
 function makeBadge(icon, color = '#2fb67c') {
   const d = el('badge', `<div class="in">${icon}</div>`);
@@ -925,7 +970,6 @@ function checkIn() {
   if (front.mesh.position.distanceTo(queuePos(0)) > 0.6) return false;
   const i = freeRoom();
   if (i === null) {
-    toast('Ingen ledige værelser – gør rent eller byg flere!', 2.5, 'noroom', 6);
     return false;
   }
   queue.shift();
@@ -1293,7 +1337,6 @@ function updateZones(dt) {
     if (!queue.length) { zoneProgress = 0; return; }
     if (freeRoom() === null) {
       zoneProgress = 0;
-      toast('Ingen ledige værelser – gør rent eller byg flere!', 2.5, 'noroom', 6);
       return;
     }
     zoneProgress += dt / CFG.checkInTime;
@@ -1817,6 +1860,11 @@ function updateCleaner(s, dt) {
 // Rengøringspersonalet gør ét værelse færdigt ad gangen:
 // 1) bliv i det værelse man er i gang med, til det er helt rent
 // 2) ellers vælg det nærmeste beskidte værelse, som ingen anden kollega er i gang med
+// Et værelse er optaget, hvis en kollega er i gang med det eller har sin vogn ved døren
+function takenByOther(s, i) {
+  return staff.some((o) => o !== s && o.kind === 'cleaner' && (
+    (o.room === i && o.state !== 'idle') || o.cart?.userData.parkKey === 'room' + i || o.parkKey === 'room' + i));
+}
 function findCleaningJob(s) {
   const pos = s.mesh.position;
   const openTasks = (i) => TASKS.filter((t) => state.slots[i].wear[t.key] >= DIRTY
@@ -1832,13 +1880,13 @@ function findCleaningJob(s) {
   };
   const usable = (i) => state.slots[i]?.type === 'room' && !isOccupied(i) && openTasks(i).length > 0;
 
-  if (s.room != null && usable(s.room)) return { i: s.room, key: nearestTask(s.room) };
+  if (s.room != null && usable(s.room) && !takenByOther(s, s.room)) return { i: s.room, key: nearestTask(s.room) };
 
   let bestRoom = null, bestScore = 1e9;
   state.slots.forEach((slot, i) => {
     if (!usable(i)) return;
-    const taken = staff.some((o) => o !== s && o.kind === 'cleaner' && o.room === i && o.state !== 'idle');
-    const score = slotInfo(i).center.distanceTo(pos) + (taken ? 100 : 0);
+    if (takenByOther(s, i)) return;
+    const score = slotInfo(i).center.distanceTo(pos);
     if (score < bestScore) { bestScore = score; bestRoom = i; }
   });
   s.room = bestRoom;
@@ -2126,6 +2174,23 @@ toast('Velkommen til Hotel Moltenow! 🏨 Gå hen til skranken og tag imod gæst
 let saveTimer = 0;
 let offerTimer = 0;
 const SPEED = Number(new URLSearchParams(location.search).get('speed')) || 1;
+// Måler hvor hurtigt spillet kører og sænker opløsningen, hvis det hakker
+const perf = { t: performance.now(), frames: 0, slow: 0 };
+function watchPerformance() {
+  perf.frames++;
+  const now = performance.now();
+  if (now - perf.t < 2000) return;
+  const fps = (perf.frames * 1000) / (now - perf.t);
+  perf.t = now; perf.frames = 0;
+  if (document.hidden) return;
+  if (fps < 45) perf.slow++; else perf.slow = 0;
+  if (perf.slow >= 2 && dprIdx < DPR_STEPS.length - 1) {
+    dprIdx++;
+    perf.slow = 0;
+    renderer.setPixelRatio(DPR_STEPS[dprIdx]);
+    resize();
+  }
+}
 // Speed-up knap: dobbelt hastighed når den lyser
 let gameSpeed = 1;
 const speedBtn = document.getElementById('speed-btn');
@@ -2177,6 +2242,7 @@ function frame() {
   if (saveTimer > 3) { saveTimer = 0; save(); }
 
   renderer.render(scene, camera);
+  watchPerformance();
   if (!window.__gameStarted) { window.__gameStarted = true; try { sessionStorage.removeItem('hm-boot-retries'); } catch (e) {} }
   requestAnimationFrame(frame);
 }
@@ -2219,4 +2285,4 @@ document.getElementById('bk-load').addEventListener('click', () => {
 });
 
 // Til test i browseren
-window.__game = { get doorRects() { return doorRects; }, spawnGuest, cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
+window.__game = { renderer, get doorRects() { return doorRects; }, spawnGuest, cats, camOffset: CAM_OFFSET, get az() { return [activeZone && activeZone.id, zoneProgress, zoneLocked]; }, state, save, guests, queue, player, get offers() { return offers; }, taskPos, serveZonePos, PILE, TASKS, staff };
