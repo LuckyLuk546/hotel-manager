@@ -1432,12 +1432,19 @@ function drawOffer(ctx, o) {
   }
   // Pris
   if (o.locked) {
-    ctx.font = '800 22px -apple-system, sans-serif';
-    ctx.lineWidth = 6;
+    // Pris (grå) og hvad der skal til for at låse op
+    ctx.font = '900 40px -apple-system, "Arial Rounded MT Bold", sans-serif';
+    ctx.lineWidth = 8;
     ctx.strokeStyle = '#2b2b2b';
-    ctx.strokeText(o.lockText, W / 2, 200);
+    const price = o.price.toLocaleString('da-DK');
+    ctx.strokeText(price, W / 2, 186);
+    ctx.fillStyle = '#bdbdbd';
+    ctx.fillText(price, W / 2, 186);
+    ctx.font = '800 19px -apple-system, sans-serif';
+    ctx.lineWidth = 5;
+    ctx.strokeText(o.lockText, W / 2, 224);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(o.lockText, W / 2, 200);
+    ctx.fillText(o.lockText, W / 2, 224);
   } else {
     const shown = Math.ceil(o.price * (1 - o.progress)).toLocaleString('da-DK');
     ctx.font = '900 48px -apple-system, "Arial Rounded MT Bold", sans-serif';
