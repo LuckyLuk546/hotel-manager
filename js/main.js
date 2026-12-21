@@ -105,6 +105,9 @@ function load() {
     if (!raw) return;
     const s = JSON.parse(raw);
     Object.assign(state, s);
+    // Huller i listen (fra ældre gemte spil) bliver til tomme pladser
+    state.slots = (Array.isArray(state.slots) ? state.slots : []).map((x) => (x && x.type ? x : { type: 'empty' }));
+    if (!state.slots.some((x) => x.type === 'room')) state.slots[0] = { type: 'room', wear: { vac: 0, spray: 0, bed: 0, trash: 0 } };
   } catch (e) { /* ingen gemt spil */ }
 }
 let noSave = false;
@@ -114,12 +117,18 @@ function save() {
   try { localStorage.setItem('hotel-moltenow-save', JSON.stringify(state)); } catch (e) {}
 }
 
-const count = (type) => state.slots.filter((s) => s.type === type).length;
+// En plads kan være tom ('empty'), hvis man har bygget længere fremme først
+const built = (s) => !!s && !!s.type && s.type !== 'empty';
+function setSlot(i, data) {
+  while (state.slots.length < i) state.slots.push({ type: 'empty' });
+  state.slots[i] = data;
+}
+const count = (type) => state.slots.filter((s) => s?.type === type).length;
 const roomsOwned = () => count('room');
 const spotsCount = () => Math.min(MAX_RECEPTIONISTS, state.receptionists + 1);
 
 function xpTotal() {
-  const animals = state.slots.reduce((n, s) => n + (s.animals ? s.animals.length : 0), 0);
+  const animals = state.slots.reduce((n, s) => n + (s?.animals ? s.animals.length : 0), 0);
   return roomsOwned() * 10 + count('bathroom') * 25 + count('gym') * 30
     + count('canteen') * 40 + count('spa') * 50 + count('therapy') * 100 + animals * 20
     + state.receptionists * 15 + state.cleaners * 15;
@@ -264,8 +273,8 @@ function buildWorld() {
   roomTvs.clear();
   facDoors.clear();
 
-  const nSlots = state.slots.length + offers.filter((o) => o.slot != null).length;
-  const rows = Math.max(1, Math.ceil(Math.max(nSlots, 1) / 2));
+  const maxIdx = Math.max(0, ...state.slots.map((x, k) => (built(x) ? k : 0)), ...offers.filter((o) => o.slot != null).map((o) => o.slot));
+  const rows = Math.max(1, Math.ceil((maxIdx + 1) / 2));
   const corrEnd = rowZ(rows - 1) - ROOM_HALF - 0.1;
 
   // Lobby
@@ -341,7 +350,7 @@ function buildWorld() {
       const info = slotInfo(i);
       const slot = state.slots[i];
       const wx = side * (CORR + 0.1);
-      if (!slot) {
+      if (!built(slot)) {
         wall(wx, info.cz - ROOM_HALF, wx, info.cz + ROOM_HALF);
         continue;
       }
@@ -644,6 +653,7 @@ function walkable(x, z) {
 
 function areaOf(p) {
   for (let i = 0; i < state.slots.length; i++) {
+    if (!built(state.slots[i])) continue;
     const info = slotInfo(i);
     if (Math.abs(p.x - info.cx) < ROOM_HALF && Math.abs(p.z - info.cz) < ROOM_HALF) return { kind: 'slot', i };
   }
@@ -1339,6 +1349,7 @@ function updateFacilities() {
 const roomRuntime = [];
 function syncRoomRuntime() {
   state.slots.forEach((s, i) => {
+    if (!built(s)) return;
     if (!roomRuntime[i]) roomRuntime[i] = { occupied: null, badges: {}, sleep: null, angry: null };
     const rt = roomRuntime[i];
     if (s.type === 'room') {
@@ -1558,14 +1569,18 @@ function makeOffer(id, pos, icon, label, price, buy, locked = false, lockText = 
 function computeOffers() {
   const rooms = roomsOwned();
   const list = [];
+  // Ledige pladser: først huller i listen, derefter nye pladser bagerst
+  const free = [];
+  state.slots.forEach((x, k) => { if (!built(x)) free.push(k); });
   let next = state.slots.length;
+  const takeFree = () => (free.length ? free.shift() : next++);
 
   // Nyt værelse i næste ledige plads
   {
-    const i = next++;
+    const i = takeFree();
     const info = slotInfo(i);
     list.push(Object.assign(makeOffer(`room-${i}`, V(info.side * 0.55, info.cz + 1.4), '🛏️', 'Værelse', PRICES.room(rooms), () => {
-      state.slots[i] = { type: 'room', wear: { vac: 0, spray: 0, bed: 0, trash: 0 } };
+      setSlot(i, { type: 'room', wear: { vac: 0, spray: 0, bed: 0, trash: 0 } });
       toast('Nyt værelse bygget! 🛏️', 2);
     }), { slot: i }));
   }
@@ -1582,10 +1597,10 @@ function computeOffers() {
     const have = count(f.type);
     const needed = have === 0 || (!f.unique && overloaded().includes(f.type));
     if (!needed) continue;
-    const i = next++;
+    const i = takeFree();
     const info = slotInfo(i);
     list.push(Object.assign(makeOffer(`${f.type}-${i}`, V(info.side * 0.55, info.cz + 1.4), f.icon, f.label, PRICES[f.type](have), () => {
-      state.slots[i] = { type: f.type, wear: { vac: 0, spray: 0, bed: 0, trash: 0 } };
+      setSlot(i, { type: f.type, wear: { vac: 0, spray: 0, bed: 0, trash: 0 } });
       if (f.type === 'therapy') {
         state.slots[i].animals = [];
         toast('Dyreterapirum bygget! 🐾 Gå ind i rummet for at tilføje dyr.', 3.5);
@@ -1983,6 +1998,7 @@ function findCleaningJob(s) {
 function randomCatSpot() {
   const opts = [V(-4.5 + Math.random() * 1.5, 8.8 + Math.random() * 1.6), V(3 + Math.random() * 2.5, 8.5 + Math.random() * 2), V((Math.random() - 0.5) * 1.6, 3.5 - Math.random() * 3)];
   state.slots.forEach((s, i) => {
+    if (!built(s)) return;
     {
       const info = slotInfo(i);
       opts.push(V(info.cx - info.side * 0.6, info.cz + 0.9 + Math.random() * 0.8));
@@ -2123,6 +2139,7 @@ function updateBadges() {
   // Værelser og faciliteter
   const over = overloaded();
   state.slots.forEach((s, i) => {
+    if (!built(s)) return;
     const rt = roomRuntime[i];
     const info = slotInfo(i);
     if (s.type === 'room') {

@@ -85,7 +85,7 @@
         var ua = navigator.userAgent;
         var ios = ua.match(/OS (\d+)_(\d+)/);
         var dev = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : 'Computer';
-        var app = /FBAN|FBAV|Messenger/.test(ua) ? 'Messenger' : /CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'Browser';
+        var app = /FBAN|FBAV|Messenger/.test(ua) ? 'Messenger' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /CriOS|Chrome/.test(ua) ? 'Chrome' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : 'Browser';
         var standalone = window.navigator.standalone ? ' (hjemmeskærm)' : '';
         return dev + (ios ? ' iOS ' + ios[1] + '.' + ios[2] : '') + ', ' + app + standalone;
       }
@@ -94,14 +94,14 @@
         var msg = info.message || 'Ukendt fejl';
         var where = (info.file || '').split('/').pop().split('?')[0] + (info.line ? ':' + info.line + (info.col ? ':' + info.col : '') : '');
         var stack = (info.stack || '').split('\n').slice(0, 4).map(function (l) { return l.replace(/https?:\/\/[^/]+/g, '').trim(); }).join('\n');
-        return '<div style="margin-top:14px;text-align:left;background:rgba(0,0,0,.55);border-radius:12px;padding:12px 14px;font:600 12px ui-monospace,Menlo,monospace;line-height:1.45;max-width:92vw;word-break:break-word;white-space:pre-wrap;color:#fff;text-shadow:none">'
-          + '<b style="font-size:16px">Fejlkode: ' + code(msg + where) + '</b>\n'
+        return '<div style="margin-top:14px;text-align:left;background:rgba(0,0,0,.55);border-radius:14px;padding:16px 18px;font:600 15px ui-monospace,Menlo,monospace;line-height:1.5;max-width:92vw;word-break:break-word;white-space:pre-wrap;color:#fff;text-shadow:none">'
+          + '<b style="font-size:24px">Fejlkode: ' + code(msg + where) + '</b>\n'
           + 'Version: ' + esc(window.__HM_VERSION || 'ukendt') + '\n'
           + 'Fejl: ' + esc(msg) + '\n'
           + 'Fil: ' + esc(where || 'ukendt') + '\n'
           + 'Enhed: ' + esc(device())
           + (stack ? '\n\n' + esc(stack) : '')
-          + '</div><div style="margin-top:8px;font:600 12px -apple-system,sans-serif;opacity:.9">Tag et screenshot og send det til Lukas 📸</div>';
+          + '</div><div style="margin-top:12px;font:800 20px -apple-system,sans-serif">Tag et screenshot og send det til Lukas 📸</div>';
       }
       var retryBtn = '<button onclick="sessionStorage.removeItem(\'hm-boot-retries\');location.replace(location.pathname+\'?r=\'+Date.now())" style="font:800 16px -apple-system,sans-serif;padding:11px 18px;border:0;border-radius:12px;background:#ffb347;margin:14px 6px 0">Genstart</button>';
 
