@@ -1592,7 +1592,7 @@ function updateCart(s, dt, moving) {
   const c = cart.userData;
   const before = cart.position.clone();
   if (c.mode === 'push') {
-    const a = s.mesh.rotation.y;
+    const a = s.cartHeading ?? s.mesh.rotation.y;
     const f = fwd(a);
     cart.position.set(s.mesh.position.x + f.x * CART_REACH, 0, s.mesh.position.z + f.z * CART_REACH);
     cart.rotation.y = a;
@@ -1657,6 +1657,7 @@ function cartGoTo(s, park, parkKey, next) {
     s.path = getPath(s.mesh.position, handlePoint(s.cart));
   } else {
     s.state = 'pushCart';
+    s.cartHeading = s.cartHeading ?? s.mesh.rotation.y;
     s.path = getPath(s.mesh.position, pushPointFor(park));
   }
 }
@@ -1689,16 +1690,32 @@ function updateCleaner(s, dt) {
     if (!moving) {
       // Tag fat i håndtaget
       s.mesh.rotation.y = s.cart.rotation.y;
+      s.cartHeading = s.cart.rotation.y;
       s.cart.userData.mode = 'push';
       s.cart.userData.parkKey = null;
       s.state = 'pushCart';
       s.path = getPath(s.mesh.position, pushPointFor(s.parkTarget));
     }
   } else if (s.state === 'pushCart') {
-    moving = !followPath(s, dt, CFG.staffSpeed * 0.85);
-    if (!moving) {
-      // Drej mod pladsen og slip vognen der
-      s.mesh.rotation.y = Math.PI;
+    // Drej vognen roligt mod næste punkt, før hun går videre (ingen pludselige sving)
+    const wp = s.path && s.path[0];
+    let aligned = true;
+    if (wp) {
+      const dx = wp.x - s.mesh.position.x, dz = wp.z - s.mesh.position.z;
+      if (Math.hypot(dx, dz) > 0.05) {
+        let diff = Math.atan2(dx, dz) - s.cartHeading;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const stepA = Math.min(Math.abs(diff), dt * 2.6) * Math.sign(diff);
+        s.cartHeading += stepA;
+        aligned = Math.abs(diff) < 0.35;
+      }
+    }
+    if (aligned) moving = !followPath(s, dt, CFG.staffSpeed * 0.85);
+    else moving = true; // træder lidt på stedet mens hun drejer vognen
+    s.mesh.rotation.y = s.cartHeading;
+    if (!s.path || !s.path.length) {
+      // Slip vognen på pladsen
       const c = s.cart.userData;
       c.mode = 'parked';
       c.parkKey = s.parkKey;
