@@ -2037,8 +2037,17 @@ toast('Velkommen til Hotel Moltenow! 🏨 Gå hen til skranken og tag imod gæst
 let saveTimer = 0;
 let offerTimer = 0;
 const SPEED = Number(new URLSearchParams(location.search).get('speed')) || 1;
+// Speed-up knap: dobbelt hastighed når den lyser
+let gameSpeed = 1;
+const speedBtn = document.getElementById('speed-btn');
+speedBtn.addEventListener('click', () => {
+  sound.unlock();
+  gameSpeed = gameSpeed === 1 ? 2 : 1;
+  speedBtn.classList.toggle('on', gameSpeed === 2);
+  toast(gameSpeed === 2 ? '⏩ Dobbelt hastighed' : '▶️ Normal hastighed', 1.2);
+});
 function frame() {
-  const dt = Math.min(0.05, clock.getDelta()) * SPEED;
+  const dt = Math.min(0.05, clock.getDelta()) * SPEED * gameSpeed;
   const t = clock.elapsedTime;
 
   updatePlayer(dt);

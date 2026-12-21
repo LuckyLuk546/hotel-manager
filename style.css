@@ -176,3 +176,22 @@ html, body {
   background: rgba(227, 70, 60, .92); color: #fff; font: 800 11px -apple-system, sans-serif;
   box-shadow: 0 1px 3px rgba(0,0,0,.3);
 }
+
+/* ---------- Speed-up knap ---------- */
+#speed-btn {
+  position: absolute; right: 14px; top: 58px; pointer-events: auto;
+  width: 44px; height: 44px; border-radius: 50%; border: 3px solid #fff;
+  background: rgba(40,30,20,.45); font-size: 20px; line-height: 1; color: #fff;
+  transition: background .2s, box-shadow .2s, transform .15s;
+}
+#speed-btn.on {
+  background: #ffb21f;
+  box-shadow: 0 0 0 3px rgba(255, 210, 80, .55), 0 0 16px 4px rgba(255, 190, 40, .85);
+  animation: speedGlow 1.2s ease-in-out infinite;
+}
+#speed-btn.on::after {
+  content: "2x"; position: absolute; left: 50%; bottom: -16px; transform: translateX(-50%);
+  font: 900 11px -apple-system, sans-serif; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6);
+}
+#speed-btn:active { transform: scale(.92); }
+@keyframes speedGlow { 50% { box-shadow: 0 0 0 4px rgba(255, 210, 80, .35), 0 0 22px 7px rgba(255, 190, 40, .95); } }
