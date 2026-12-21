@@ -498,7 +498,7 @@ function buildSlot(i, slot, info) {
     world.add(tiles);
 
     // Lukkede toiletbåse til kvinder langs bagvæggen
-    const stallZ = [-1.85, -1.0, -0.15];
+    const stallZ = [-1.7, -0.85, 0.0];
     const stallDoors = [];
     for (const [k, zl] of stallZ.entries()) {
       const t = makeToilet();
@@ -507,30 +507,31 @@ function buildSlot(i, slot, info) {
       world.add(t);
       const doorHinge = new THREE.Group();
       doorHinge.userData.dynamic = true;
-      doorHinge.position.set(X(1.25), 0, cz + zl - 0.38);
+      // Hængslet sidder i den nederste side, så døren svinger væk fra håndvasken
+      doorHinge.position.set(X(1.25), 0, cz + zl + 0.38);
       const door = rbox(0.05, 0.9, 0.74, '#f28fb0', 0.015);
-      door.position.set(0, 0.55, 0.37);
+      door.position.set(0, 0.55, -0.37);
       const knob = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), mat('#c9ced6'));
-      knob.position.set(-side * 0.04, 0.55, 0.62);
+      knob.position.set(-side * 0.04, 0.55, -0.62);
       doorHinge.add(door, knob);
-      doorHinge.rotation.y = -side * 1.2;
+      doorHinge.rotation.y = side * 1.1;
       world.add(doorHinge);
-      stallDoors.push({ hinge: doorHinge, open: -side * 1.2 });
+      stallDoors.push({ hinge: doorHinge, open: side * 1.1 });
     }
-    for (const zl of [-1.425, -0.575, 0.275]) {
+    for (const zl of [-2.125, -1.275, -0.425, 0.425]) {
       const wallP = rbox(1.15, 1.0, 0.05, '#efe7f5', 0.015);
       wallP.position.set(X(1.825), 0.58, cz + zl);
       world.add(wallP);
     }
     const rail = rbox(0.05, 0.05, 2.6, '#c9ced6', 0.01);
-    rail.position.set(X(1.25), 1.1, cz - 0.99);
+    rail.position.set(X(1.25), 1.1, cz - 0.85);
     world.add(rail);
     const fSign = makeRestroomSign('♀', '#e8679a');
-    fSign.position.set(X(1.22), 1.22, cz - 1.0);
+    fSign.position.set(X(1.22), 1.22, cz - 0.85);
     fSign.rotation.y = faceOut + Math.PI;
     world.add(fSign);
     facDoors.set(i, stallDoors);
-    blockRects.push(sideRect(cx, side, 1.2, 2.4, cz - 2.4, cz + 0.3));
+    blockRects.push(sideRect(cx, side, 1.2, 2.4, cz - 2.4, cz + 0.45));
 
     // Pissoirer til mænd på væggen ud mod gangen
     for (const zl of [-1.9, -1.2, -0.5]) {
@@ -1174,7 +1175,7 @@ function facSpots(i) {
       // Pissoirer (mænd) – står med front mod væggen
       ...[-1.9, -1.2, -0.5].map((zl) => [X(-1.8), cz + zl, 0, -side, 0, 'm']),
       // Toiletbåse (kvinder)
-      ...[-1.85, -1.0, -0.15].map((zl) => [X(1.8), cz + zl, 0, -side, 0, 'f']),
+      ...[-1.7, -0.85, 0.0].map((zl) => [X(1.8), cz + zl, 0, -side, 0, 'f']),
     ];
     case 'gym': return [[X(0.9), cz - 1.0, 0.15, 0, -1], [X(1.9), cz - 1.0, 0.15, 0, -1], [X(1.4), cz + 0.8, 0, 0, 1]];
     case 'canteen': return [[0.4, -1.6], [-1.2, -1.6], [0.4, 0.2]].flatMap(([xl, zl]) => [
