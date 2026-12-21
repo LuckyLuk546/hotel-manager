@@ -1580,7 +1580,7 @@ function updateStaff(dt) {
         s.timer -= dt;
         if (s.timer <= 0) {
           s.timer = 1;
-          const job = findCleaningJob();
+          const job = findCleaningJob(s);
           if (job) {
             s.target = job;
             roomRuntime[job.i].cleaner = roomRuntime[job.i].cleaner || {};
@@ -1614,20 +1614,35 @@ function updateStaff(dt) {
   }
 }
 
-function findCleaningJob() {
-  let best = null, bestW = DIRTY;
-  state.slots.forEach((slot, i) => {
-    if (slot.type !== 'room') return;
-    const rt = roomRuntime[i];
-    if (isOccupied(i)) return;
-    for (const t of TASKS) {
-      const w = slot.wear[t.key];
-      if (w > bestW && !rt.cleaner?.[t.key] && !(activeZone && activeZone.id === `task-${i}-${t.key}`)) {
-        best = { i, key: t.key }; bestW = w;
-      }
+// Rengøringspersonalet gør ét værelse færdigt ad gangen:
+// 1) bliv i det værelse man er i gang med, til det er helt rent
+// 2) ellers vælg det nærmeste beskidte værelse, som ingen anden kollega er i gang med
+function findCleaningJob(s) {
+  const pos = s.mesh.position;
+  const openTasks = (i) => TASKS.filter((t) => state.slots[i].wear[t.key] >= DIRTY
+    && !roomRuntime[i].cleaner?.[t.key]
+    && !(activeZone && activeZone.id === `task-${i}-${t.key}`));
+  const nearestTask = (i) => {
+    let best = null, bd = 1e9;
+    for (const t of openTasks(i)) {
+      const d = taskPos(i, t.key).distanceTo(pos);
+      if (d < bd) { bd = d; best = t.key; }
     }
+    return best;
+  };
+  const usable = (i) => state.slots[i]?.type === 'room' && !isOccupied(i) && openTasks(i).length > 0;
+
+  if (s.room != null && usable(s.room)) return { i: s.room, key: nearestTask(s.room) };
+
+  let bestRoom = null, bestScore = 1e9;
+  state.slots.forEach((slot, i) => {
+    if (!usable(i)) return;
+    const taken = staff.some((o) => o !== s && o.kind === 'cleaner' && o.room === i && o.state !== 'idle');
+    const score = slotInfo(i).center.distanceTo(pos) + (taken ? 100 : 0);
+    if (score < bestScore) { bestScore = score; bestRoom = i; }
   });
-  return best;
+  s.room = bestRoom;
+  return bestRoom === null ? null : { i: bestRoom, key: nearestTask(bestRoom) };
 }
 
 // ================================================================ Katte: Balder, Mirah og Micah
