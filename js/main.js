@@ -6,6 +6,7 @@ import {
   makeWardrobe, makeMirror, makeTvSet, makeChair, makeSmallTable, makeRug, makeCleaningCart, makeHotelSign, makeFlowerBed,
 } from './models.js';
 import { sound } from './sound.js';
+import { ensureUI } from './ui.js';
 import { Cat } from './cats.js';
 import {
   ANIMALS, makeCounter, makeTableSet, makePool, makeLounger, makeBirdCage, makeAquarium,
@@ -138,6 +139,7 @@ function overloaded() {
 }
 
 // ================================================================ Three.js opsætning
+ensureUI();
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -2116,6 +2118,7 @@ function frame() {
   if (saveTimer > 3) { saveTimer = 0; save(); }
 
   renderer.render(scene, camera);
+  if (!window.__gameStarted) { window.__gameStarted = true; try { sessionStorage.removeItem('hm-boot-retries'); } catch (e) {} }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
